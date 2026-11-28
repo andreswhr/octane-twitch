@@ -7,3 +7,4 @@ notes/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+__pycache__/

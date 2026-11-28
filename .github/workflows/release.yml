@@ -35,4 +35,4 @@ jobs:
         run: |
           # The release notes are this version's section of CHANGELOG.md.
           awk -v v="## [${GITHUB_REF_NAME#v}]" 'index($0, v) == 1 {f = 1; next} /^## /{f = 0} f' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" out/ipk/*.ipk --title "$GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" out/ipk/*.ipk out/ipk/*.manifest.json --title "$GITHUB_REF_NAME" --notes-file notes.md

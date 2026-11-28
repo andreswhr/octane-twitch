@@ -2,9 +2,11 @@
 
 usage: python tools/mkipk.py <binary> <out-dir>
 Writes <out-dir>/<id>_<version>_arm.ipk (an `ar` archive: debian-binary, control.tar.gz, data.tar.gz
-with usr/palm/applications/<id>/...). Also checks the binary's DT_NEEDED against ci/expected-dt-needed.txt.
+with usr/palm/applications/<id>/...) and <id>.manifest.json for the Homebrew Channel. Also checks the binary's
+DT_NEEDED against ci/expected-dt-needed.txt.
 """
 import gzip
+import hashlib
 import io
 import json
 import re
@@ -98,6 +100,30 @@ def main():
     out = outdir / f"{app_id}_{ver}_arm.ipk"
     out.write_bytes(ipk)
     print(f"wrote {out} ({len(ipk) // 1024} KB)")
+    man = outdir / f"{app_id}.manifest.json"
+    man.write_text(json.dumps(manifest(info, out.name, ipk, sum(len(d) for _, d, _ in files)), indent=2) + "\n")
+    print(f"wrote {man}")
+
+
+def manifest(info, ipk_name, ipk, installed_size):
+    """The Homebrew Channel's manifest for this version's GitHub Release (webosbrew apps-repo PackageManifest)."""
+    repo = re.search(r'^repository = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M).group(1)
+    tag = f"v{info['version']}"
+    raw = repo.replace("https://github.com/", "https://raw.githubusercontent.com/")
+    return {
+        "id": info["id"],
+        "version": info["version"],
+        "type": info["type"],
+        "title": info["title"],
+        "appDescription": "Native ad-free Twitch client for LG webOS TVs",
+        "iconUri": f"{raw}/{tag}/crates/ot-app/pkg/largeIcon.png",
+        "sourceUrl": repo,
+        "rootRequired": False,
+        "ipkUrl": f"{repo}/releases/download/{tag}/{ipk_name}",
+        "ipkHash": {"sha256": hashlib.sha256(ipk).hexdigest()},
+        "ipkSize": len(ipk),
+        "installedSize": installed_size,
+    }
 
 
 if __name__ == "__main__":
