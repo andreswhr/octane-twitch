@@ -1,0 +1,65 @@
+# Settings
+
+Octane for Twitch follows the Settings page of [bolli-twitch](https://github.com/aktiwers/bolli-twitch): one column
+of rows, each with a line that explains the chosen value. Values are saved at once to `data/prefs.json` inside the
+app folder (`crates/ot-core/src/prefs.rs`). Unknown or missing keys fall back to the defaults below, so an older
+`prefs.json` keeps working after an update.
+
+## Remote control
+
+- **Up / Down**: move between rows.
+- **Left / Right**: previous or next value.
+- **OK**: next value, or the row's action (open a page, forget a value, ask to confirm).
+- **Back**: leave Settings.
+
+## Rows
+
+| Row | Values | Default | What it does |
+|---|---|---|---|
+| Your Profile | — | — | Opens the profile page to sign out, or the sign-in page (device code and QR) when signed out. |
+| Start Page | Home, History, Favorites, Following, Browse, Search | Home | The page the app opens on. Following needs a signed-in account and History needs its own page; otherwise the app opens on Home. |
+| Watch History | In Favorites, Own Page, Off | In Favorites | Where the local watch history shows: a Continue Watching row in Favorites, its own page in the menu, or hidden. It is kept on the TV in every case. |
+| Clear History | action | — | Empties Watch History after a confirmation. Past broadcasts still resume where you stopped. |
+| Mature Content Warning | On, Off | Off | When on, mature streams ask "Just one second..." first, once per channel. Twitch's age and region restrictions always apply. |
+| Remembered Quality | Auto, or the last quality picked | Auto | The quality new streams start at. OK forgets it. |
+| Ads Skipped Notice | On, Off | On | A short notice each time a commercial break is skipped. |
+| Live Chat | page | see below | Opens the chat settings page, with an example chat behind it. |
+| Live Now Row | On, Off | On | The row of live favorites in Favorites. |
+| All Favorites Row | On, Off | On | The row with every favorite, live or not. |
+| Gift and Raid Notices | On, Off | On | Chat also shows gift subs and raids. |
+| Channel Points Bonus | On, Off | **Off** | When signed in, claims the bonus Twitch offers while you watch a live stream. Off by default because it acts on your account (bolli turns it on). |
+| Version | — | — | The installed version. |
+
+## Live Chat page
+
+Some rows only show when they apply (for example, Height only for an overlay on the left or right).
+
+| Row | Values | Default | Shown when |
+|---|---|---|---|
+| Chat | On, Off | On | always |
+| Mode | Beside the video, Over the video | Beside the video | always |
+| Position | Right, Left, Bottom, Top (beside) / Right, Left, Bottom, Custom (over) | Right | always |
+| Height | Full, Tall, Half | Tall | the chat is a column over the video (Right or Left) |
+| Bottom style | Ticker, Band, One at a time | Ticker | the chat is a strip (Bottom or Top) |
+| Picture | Fit, Fill | Fit | a strip beside the video, in any style but Band |
+| Move and resize | action | — | Custom position, with the chat on |
+| Size | Very small, Small, Medium, Large | Medium | always |
+| Background | One panel, Bubbles, Text only | One panel | over the video |
+| Timestamps | Off, On | Off | always |
+| Avatars | Off, On | Off | always |
+| Old messages | Stay, Fade after 15 s, 30 s, 1 min | Stay | always |
+| Emotes | Pictures, Text, Hidden, By kind | Pictures | always |
+| Twitch / This channel's / Other channels' / Word emotes | Pictures, Text, Hidden | Pictures | Emotes is By kind |
+
+In **Move and resize**, the arrows move the chat box; OK switches to resizing (Left/Right width, Up/Down height);
+OK again saves it and Back restores the previous box.
+
+## Settings from bolli that are not here
+
+Not done yet: **Start Dim**, **Stream Requests**, **Keep Preview on Channel Page** and **Favorites Previews**.
+
+Left out on purpose:
+
+- **Stable Volume**: Android only; webOS TVs have their own volume levelling.
+- **Need Help, Terms, Privacy, Cookies**: Twitch's own pages.
+- **Check for New Versions**: updates come from this repository's Releases.

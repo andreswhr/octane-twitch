@@ -1,0 +1,706 @@
+{
+  "data": {
+    "user": {
+      "id": "900000024",
+      "login": "channel_d",
+      "displayName": "channel_d",
+      "videos": {
+        "edges": [
+          {
+            "node": {
+              "id": "9000000025",
+              "title": "Example title 53",
+              "previewThumbnailURL": "https://vod-secure.twitch.tv/_404/404_processing_{width}x{height}.png",
+              "lengthSeconds": 12795,
+              "viewCount": 3702,
+              "createdAt": "2026-11-27T18:26:42Z",
+              "broadcastType": "ARCHIVE",
+              "game": {
+                "id": "509658",
+                "name": "Just Chatting",
+                "displayName": "Just Chatting",
+                "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+              },
+              "contentClassificationLabelPolicyProperties": {
+                "contentGateProperties": {
+                  "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                },
+                "signPostProperties": {
+                  "signPost": "SIGN_POST_NOT_REQUIRED"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "videoShelves": {
+        "edges": [
+          {
+            "node": {
+              "id": "00000000-0000-4000-8000-000000000019",
+              "title": "Example title 54",
+              "items": [
+                {
+                  "__typename": "Video",
+                  "id": "9000000025",
+                  "title": "Example title 55",
+                  "previewThumbnailURL": "https://vod-secure.twitch.tv/_404/404_processing_{width}x{height}.png",
+                  "lengthSeconds": 12795,
+                  "viewCount": 3702,
+                  "createdAt": "2026-11-27T18:26:42Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000042",
+                  "title": "Example title 56",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000043_9000000044//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27643,
+                  "viewCount": 1000914,
+                  "createdAt": "2026-11-25T18:35:00Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000045",
+                  "title": "Example title 57",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000046_9000000047//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27206,
+                  "viewCount": 1065258,
+                  "createdAt": "2026-11-23T18:38:41Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000048",
+                  "title": "Example title 58",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000049_9000000050//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27276,
+                  "viewCount": 1225912,
+                  "createdAt": "2026-11-22T18:35:21Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000051",
+                  "title": "Example title 59",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000052_9000000053//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27217,
+                  "viewCount": 1283890,
+                  "createdAt": "2026-11-21T18:26:53Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000054",
+                  "title": "Example title 60",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000055_9000000056//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 31051,
+                  "viewCount": 1397650,
+                  "createdAt": "2026-11-20T18:33:31Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000057",
+                  "title": "Example title 61",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/90000000000000000005_channel_d_900000000058_9000000059//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 30480,
+                  "viewCount": 1448897,
+                  "createdAt": "2026-11-19T17:58:07Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000060",
+                  "title": "Example title 62",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/90000000000000000005_channel_d_900000000061_9000000062//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 39000,
+                  "viewCount": 4214918,
+                  "createdAt": "2026-11-18T16:42:54Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000063",
+                  "title": "Example title 63",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/90000000000000000005_channel_d_900000000064_9000000065//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27351,
+                  "viewCount": 510912,
+                  "createdAt": "2026-11-02T18:39:25Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "00000000-0000-4000-8000-000000000020",
+              "title": "Example title 64",
+              "items": [
+                {
+                  "__typename": "Video",
+                  "id": "9000000025",
+                  "title": "Example title 65",
+                  "previewThumbnailURL": "https://vod-secure.twitch.tv/_404/404_processing_{width}x{height}.png",
+                  "lengthSeconds": 12795,
+                  "viewCount": 3702,
+                  "createdAt": "2026-11-27T18:26:42Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000042",
+                  "title": "Example title 66",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000043_9000000044//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27643,
+                  "viewCount": 1000914,
+                  "createdAt": "2026-11-25T18:35:00Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000045",
+                  "title": "Example title 67",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000046_9000000047//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27206,
+                  "viewCount": 1065258,
+                  "createdAt": "2026-11-23T18:38:41Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000048",
+                  "title": "Example title 68",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000049_9000000050//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27276,
+                  "viewCount": 1225912,
+                  "createdAt": "2026-11-22T18:35:21Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000051",
+                  "title": "Example title 69",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000052_9000000053//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27217,
+                  "viewCount": 1283890,
+                  "createdAt": "2026-11-21T18:26:53Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000054",
+                  "title": "Example title 70",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2vi6trrdongqn/90000000000000000005_channel_d_900000000055_9000000056//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 31051,
+                  "viewCount": 1397650,
+                  "createdAt": "2026-11-20T18:33:31Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000057",
+                  "title": "Example title 71",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/90000000000000000005_channel_d_900000000058_9000000059//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 30480,
+                  "viewCount": 1448897,
+                  "createdAt": "2026-11-19T17:58:07Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000060",
+                  "title": "Example title 72",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/90000000000000000005_channel_d_900000000061_9000000062//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 39000,
+                  "viewCount": 4214918,
+                  "createdAt": "2026-11-18T16:42:54Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Video",
+                  "id": "9000000063",
+                  "title": "Example title 73",
+                  "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d2nvs31859zcd8/90000000000000000005_channel_d_900000000064_9000000065//thumb/thumb0-{width}x{height}.jpg",
+                  "lengthSeconds": 27351,
+                  "viewCount": 510912,
+                  "createdAt": "2026-11-02T18:39:25Z",
+                  "broadcastType": "ARCHIVE",
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_TYPE_MATURE"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "id": "00000000-0000-4000-8000-000000000021",
+              "title": "Example title 74",
+              "items": [
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug20",
+                  "clipTitle": "Asmon's Gay Now - It's Over Gentlemen",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000022/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 24,
+                  "clipViews": 4717,
+                  "clipCreatedAt": "2026-07-12T00:34:08Z",
+                  "curator": {
+                    "login": "viewer118",
+                    "displayName": "viewer118"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "9000000066",
+                    "name": "Palworld",
+                    "displayName": "Palworld",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/9000000066_IGDB-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug21",
+                  "clipTitle": "wtf",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000023/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 17,
+                  "clipViews": 7138,
+                  "clipCreatedAt": "2026-06-12T21:39:57Z",
+                  "curator": {
+                    "login": "viewer113",
+                    "displayName": "viewer113"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug22",
+                  "clipTitle": "Real asmon viewpoint",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000024/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 56,
+                  "clipViews": 6592,
+                  "clipCreatedAt": "2026-01-24T20:28:29Z",
+                  "curator": {
+                    "login": "viewer119",
+                    "displayName": "viewer119"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug23",
+                  "clipTitle": "..",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000025/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 16,
+                  "clipViews": 2891,
+                  "clipCreatedAt": "2026-01-10T23:59:33Z",
+                  "curator": {
+                    "login": "viewer120",
+                    "displayName": "viewer120"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug24",
+                  "clipTitle": "invasions",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000026/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 12,
+                  "clipViews": 3551,
+                  "clipCreatedAt": "2026-01-05T20:04:05Z",
+                  "curator": {
+                    "login": "viewer113",
+                    "displayName": "viewer113"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug25",
+                  "clipTitle": "almond",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000027/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 36,
+                  "clipViews": 2632,
+                  "clipCreatedAt": "2025-12-26T22:03:00Z",
+                  "curator": {
+                    "login": "viewer113",
+                    "displayName": "viewer113"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                },
+                {
+                  "__typename": "Clip",
+                  "slug": "ExampleClipSlug26",
+                  "clipTitle": "wtf",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000028/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+                  "durationSeconds": 35,
+                  "clipViews": 3640,
+                  "clipCreatedAt": "2025-12-20T01:01:41Z",
+                  "curator": {
+                    "login": "viewer113",
+                    "displayName": "viewer113"
+                  },
+                  "videoOffsetSeconds": null,
+                  "video": null,
+                  "game": {
+                    "id": "509658",
+                    "name": "Just Chatting",
+                    "displayName": "Just Chatting",
+                    "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+                  },
+                  "contentClassificationLabelPolicyProperties": {
+                    "contentGateProperties": {
+                      "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                    },
+                    "signPostProperties": {
+                      "signPost": "SIGN_POST_NOT_REQUIRED"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "extensions": {
+    "durationMilliseconds": 349,
+    "requestID": "01M8FGBDFBFQ10AMYQC0D0YFKG",
+    "operationName": "ChannelPage"
+  }
+}

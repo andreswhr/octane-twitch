@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test the core
+        run: cargo test -p ot-core
+      - name: Build the CLI
+        run: cargo build -p otctl
+
+  ipk:
+    # The cross-build links through .cmd wrappers (tools/zig-cc-armv7.cmd), so it runs on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ziglang==0.13.0
+      - name: Build the TV app and the ipk (checks DT_NEEDED and the version)
+        shell: bash
+        run: sh tools/build-tv.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipk
+          path: out/ipk/*.ipk

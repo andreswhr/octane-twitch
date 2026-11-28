@@ -1,0 +1,168 @@
+{
+  "data": {
+    "user": {
+      "id": "900000024",
+      "login": "channel_d",
+      "displayName": "channel_d",
+      "clips": {
+        "edges": [
+          {
+            "node": {
+              "slug": "ExampleClipSlug15",
+              "title": "Example title 48",
+              "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000014/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+              "durationSeconds": 5,
+              "viewCount": 412340,
+              "createdAt": "2024-07-28T21:29:12Z",
+              "curator": {
+                "login": "viewer113",
+                "displayName": "viewer113"
+              },
+              "videoOffsetSeconds": null,
+              "video": null,
+              "game": {
+                "id": "509658",
+                "name": "Just Chatting",
+                "displayName": "Just Chatting",
+                "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+              },
+              "contentClassificationLabelPolicyProperties": {
+                "contentGateProperties": {
+                  "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                },
+                "signPostProperties": {
+                  "signPost": "SIGN_POST_NOT_REQUIRED"
+                }
+              }
+            }
+          },
+          {
+            "node": {
+              "slug": "ExampleClipSlug16",
+              "title": "Example title 49",
+              "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000015/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+              "durationSeconds": 20,
+              "viewCount": 335715,
+              "createdAt": "2024-06-24T19:39:44Z",
+              "curator": {
+                "login": "viewer114",
+                "displayName": "viewer114"
+              },
+              "videoOffsetSeconds": null,
+              "video": null,
+              "game": {
+                "id": "509658",
+                "name": "Just Chatting",
+                "displayName": "Just Chatting",
+                "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+              },
+              "contentClassificationLabelPolicyProperties": {
+                "contentGateProperties": {
+                  "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                },
+                "signPostProperties": {
+                  "signPost": "SIGN_POST_NOT_REQUIRED"
+                }
+              }
+            }
+          },
+          {
+            "node": {
+              "slug": "ExampleClipSlug17",
+              "title": "Example title 50",
+              "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000016/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+              "durationSeconds": 59,
+              "viewCount": 316675,
+              "createdAt": "2024-08-03T18:56:13Z",
+              "curator": {
+                "login": "viewer115",
+                "displayName": "viewer115"
+              },
+              "videoOffsetSeconds": null,
+              "video": null,
+              "game": {
+                "id": "509658",
+                "name": "Just Chatting",
+                "displayName": "Just Chatting",
+                "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+              },
+              "contentClassificationLabelPolicyProperties": {
+                "contentGateProperties": {
+                  "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                },
+                "signPostProperties": {
+                  "signPost": "SIGN_POST_NOT_REQUIRED"
+                }
+              }
+            }
+          },
+          {
+            "node": {
+              "slug": "ExampleClipSlug18",
+              "title": "Example title 51",
+              "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000017/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+              "durationSeconds": 58,
+              "viewCount": 305219,
+              "createdAt": "2024-09-25T19:20:20Z",
+              "curator": {
+                "login": "viewer116",
+                "displayName": "viewer116"
+              },
+              "videoOffsetSeconds": null,
+              "video": null,
+              "game": {
+                "id": "509658",
+                "name": "Just Chatting",
+                "displayName": "Just Chatting",
+                "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+              },
+              "contentClassificationLabelPolicyProperties": {
+                "contentGateProperties": {
+                  "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                },
+                "signPostProperties": {
+                  "signPost": "SIGN_POST_NOT_REQUIRED"
+                }
+              }
+            }
+          },
+          {
+            "node": {
+              "slug": "ExampleClipSlug19",
+              "title": "Example title 52",
+              "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000018/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+              "durationSeconds": 60,
+              "viewCount": 250626,
+              "createdAt": "2024-11-01T21:56:07Z",
+              "curator": {
+                "login": "viewer117",
+                "displayName": "viewer117"
+              },
+              "videoOffsetSeconds": null,
+              "video": null,
+              "game": {
+                "id": "509658",
+                "name": "Just Chatting",
+                "displayName": "Just Chatting",
+                "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+              },
+              "contentClassificationLabelPolicyProperties": {
+                "contentGateProperties": {
+                  "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                },
+                "signPostProperties": {
+                  "signPost": "SIGN_POST_NOT_REQUIRED"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "extensions": {
+    "durationMilliseconds": 75,
+    "requestID": "01M8FGBE5M5FWPDJP42F18SQAS",
+    "operationName": "ChannelClips"
+  }
+}

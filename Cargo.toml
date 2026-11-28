@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/ot-core", "crates/otctl", "crates/ot-app"]
+default-members = ["crates/ot-core", "crates/otctl"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+repository = "https://github.com/andreswhr/octane-twitch"
+# Not a library on crates.io: the app ships as an ipk on GitHub Releases.
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+debug = "line-tables-only"

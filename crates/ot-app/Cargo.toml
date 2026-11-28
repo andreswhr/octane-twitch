@@ -1,0 +1,25 @@
+[package]
+name = "ot-app"
+description = "The webOS app: SDL2/GLES2 UI, exported video window, local ad-free HLS proxy, com.webos.media playback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "octane-twitch"
+path = "src/main.rs"
+
+[features]
+# Test hook: the {"say":"<line>"} launch parameter posts a chat line with the signed-in account.
+say-hook = []
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+ot-core = { path = "../ot-core" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+qrcodegen = "1.8"
+

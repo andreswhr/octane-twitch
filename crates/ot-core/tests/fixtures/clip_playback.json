@@ -1,0 +1,60 @@
+{
+  "data": {
+    "clip": {
+      "slug": "ExampleClipSlug14",
+      "title": "Example title 47",
+      "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000014/landscape/thumb/thumb-9000000041-1920x1080.jpg",
+      "durationSeconds": 5,
+      "viewCount": 412340,
+      "createdAt": "2024-07-28T21:29:12Z",
+      "curator": {
+        "login": "viewer113",
+        "displayName": "viewer113"
+      },
+      "videoOffsetSeconds": null,
+      "video": null,
+      "game": {
+        "id": "509658",
+        "name": "Just Chatting",
+        "displayName": "Just Chatting",
+        "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg"
+      },
+      "broadcaster": {
+        "id": "900000024",
+        "login": "channel_d",
+        "displayName": "channel_d"
+      },
+      "playbackAccessToken": {
+        "signature": "REDACTED_SIG",
+        "value": "{\"clip_uri\":\"REDACTED\"}"
+      },
+      "videoQualities": [
+        {
+          "quality": "1080",
+          "frameRate": 0,
+          "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/00000000-0000-4000-8000-000000000014/landscape/avc/1080/index.mp4"
+        },
+        {
+          "quality": "720",
+          "frameRate": 0,
+          "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/00000000-0000-4000-8000-000000000014/landscape/avc/720/index.mp4"
+        },
+        {
+          "quality": "480",
+          "frameRate": 0,
+          "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/00000000-0000-4000-8000-000000000014/landscape/avc/480/index.mp4"
+        },
+        {
+          "quality": "360",
+          "frameRate": 0,
+          "sourceURL": "https://d1ndex63qxojbr.cloudfront.net/nauth/00000000-0000-4000-8000-000000000014/landscape/avc/360/index.mp4"
+        }
+      ]
+    }
+  },
+  "extensions": {
+    "durationMilliseconds": 93,
+    "requestID": "01M8FGBEDSTST6N3VV0ETC41SG",
+    "operationName": "Clip"
+  }
+}

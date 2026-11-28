@@ -1,0 +1,14 @@
+{
+  "id": "io.github.andreswhr.octane.twitch",
+  "version": "0.1.0",
+  "vendor": "Octane",
+  "type": "native",
+  "main": "octane-twitch",
+  "title": "Octane for Twitch",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "transparent": true,
+  "nativeLifeCycleInterfaceVersion": 2,
+  "requiredMemory": 120,
+  "iconColor": "#7A34E6"
+}

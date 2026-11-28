@@ -1,0 +1,47 @@
+[
+  {
+    "at": 1795770000000,
+    "channel": {
+      "id": "90000023",
+      "login": "channel_e",
+      "display_name": "channel_e",
+      "avatar": "https://static-cdn.jtvnw.net/jtv_user_pictures/example-profile_image-50x50.png"
+    }
+  },
+  {
+    "at": 1795760000000,
+    "channel": {
+      "id": "900000024",
+      "login": "channel_d",
+      "display_name": "channel_d",
+      "avatar": "https://static-cdn.jtvnw.net/jtv_user_pictures/example2-profile_image-50x50.png"
+    },
+    "video": {
+      "id": "9000000025",
+      "title": "Example title 46",
+      "channel_login": "channel_d",
+      "channel_name": "channel_d",
+      "game": "Just Chatting",
+      "preview": "https://static-cdn.jtvnw.net/cf_vods/example/thumb/thumb0-320x180.jpg",
+      "length_seconds": 27191,
+      "views": 687497,
+      "published_at": "2026-11-27T17:10:00Z",
+      "kind": "archive",
+      "mature": false,
+      "restricted": false
+    }
+  },
+  {
+    "at": 1795740000000,
+    "channel": {
+      "id": "900000026",
+      "login": "channel_f",
+      "display_name": "channel_f",
+      "avatar": "https://static-cdn.jtvnw.net/jtv_user_pictures/example3-profile_image-50x50.png"
+    },
+    "recording": {
+      "id": "9000000018",
+      "created_at": "2026-11-27T15:00:00Z"
+    }
+  }
+]

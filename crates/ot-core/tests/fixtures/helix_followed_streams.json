@@ -1,0 +1,29 @@
+{
+  "data": [
+    {
+      "id": "9067",
+      "user_id": "9008",
+      "user_login": "channel_a",
+      "user_name": "Channel_A",
+      "game_id": "123",
+      "game_name": "Counter-Strike",
+      "type": "live",
+      "title": "Example title 75",
+      "viewer_count": 3200,
+      "started_at": "2026-11-27T19:00:00Z"
+    },
+    {
+      "id": "9068",
+      "user_id": "9015",
+      "user_login": "channel_b",
+      "user_name": "Channel_B",
+      "game_id": "509658",
+      "game_name": "Just Chatting",
+      "type": "live",
+      "title": "Example title 76",
+      "viewer_count": 12500,
+      "started_at": "2026-11-27T18:00:00Z"
+    }
+  ],
+  "pagination": {}
+}

@@ -1,0 +1,11 @@
+name: Feature idea
+description: Something you would like Octane to do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe it and why it would help. If Twitch's TV app or bolli-twitch already does it, say where.
+    validations:
+      required: true

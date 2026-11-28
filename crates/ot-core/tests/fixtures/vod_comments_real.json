@@ -1,0 +1,340 @@
+{
+  "video": {
+    "comments": {
+      "edges": [
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "createdAt": "2026-11-27T18:36:34.017Z",
+            "contentOffsetSeconds": 590,
+            "commenter": {
+              "id": "900000028",
+              "login": "viewer101",
+              "displayName": "viewer101"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "We need to push them back",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "bronze-chain",
+                  "version": "1"
+                }
+              ],
+              "userColor": "#13D2FF"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "createdAt": "2026-11-27T18:36:34.91Z",
+            "contentOffsetSeconds": 591,
+            "commenter": {
+              "id": "9000000029",
+              "login": "viewer102",
+              "displayName": "viewer102"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "“doesnt like hasan” does this retard know nobody in the real world even know who hasan is? @channel_d",
+                  "emote": null
+                }
+              ],
+              "userBadges": [],
+              "userColor": "#00FF7F"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "createdAt": "2026-11-27T18:36:35.969Z",
+            "contentOffsetSeconds": 592,
+            "commenter": {
+              "id": "900000030",
+              "login": "viewer103",
+              "displayName": "viewer103"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "hesRight",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "blossom-badge",
+                  "version": "4"
+                }
+              ],
+              "userColor": "#FF69B4"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000005",
+            "createdAt": "2026-11-27T18:36:37.53Z",
+            "contentOffsetSeconds": 593,
+            "commenter": {
+              "id": "90000031",
+              "login": "viewer104",
+              "displayName": "viewer104"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "I just realized he wasn't talking about Chris lol",
+                  "emote": null
+                }
+              ],
+              "userBadges": [],
+              "userColor": null
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000006",
+            "createdAt": "2026-11-27T18:36:38.092Z",
+            "contentOffsetSeconds": 594,
+            "commenter": {
+              "id": "900000032",
+              "login": "viewer105",
+              "displayName": "viewer105"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "@viewer121 Actual example of the chat reflects the streamer",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "charmander",
+                  "version": "1"
+                }
+              ],
+              "userColor": "#EA1C1C"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000007",
+            "createdAt": "2026-11-27T18:36:39.166Z",
+            "contentOffsetSeconds": 595,
+            "commenter": {
+              "id": "900000033",
+              "login": "viewer106",
+              "displayName": "viewer106"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "« Ohne is jewish = bad »… These people need to be locked up",
+                  "emote": null
+                }
+              ],
+              "userBadges": [],
+              "userColor": null
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000008",
+            "createdAt": "2026-11-27T18:36:39.357Z",
+            "contentOffsetSeconds": 595,
+            "commenter": {
+              "id": "90000034",
+              "login": "viewer107",
+              "displayName": "viewer107"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "they sound like ISIS enjoyers",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "premium",
+                  "version": "1"
+                }
+              ],
+              "userColor": "#531E84"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000009",
+            "createdAt": "2026-11-27T18:36:39.367Z",
+            "contentOffsetSeconds": 595,
+            "commenter": {
+              "id": "90000036",
+              "login": "viewer108",
+              "displayName": "viewer108"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "@viewer122 Handshakege",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "bits",
+                  "version": "100"
+                }
+              ],
+              "userColor": "#FFFFFF"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000010",
+            "createdAt": "2026-11-27T18:36:39.593Z",
+            "contentOffsetSeconds": 595,
+            "commenter": {
+              "id": "900000037",
+              "login": "viewer109",
+              "displayName": "viewer109"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "True",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "subscriber",
+                  "version": "0"
+                },
+                {
+                  "setID": "golden-iguana",
+                  "version": "1"
+                }
+              ],
+              "userColor": "#D2691E"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000011",
+            "createdAt": "2026-11-27T18:36:40.436Z",
+            "contentOffsetSeconds": 596,
+            "commenter": {
+              "id": "9000000038",
+              "login": "viewer110",
+              "displayName": "viewer110"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "his mods are literally muslim and furi is his best friend who;s from turkey",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "pikachu",
+                  "version": "1"
+                }
+              ],
+              "userColor": "#1E90FF"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000012",
+            "createdAt": "2026-11-27T18:36:40.81Z",
+            "contentOffsetSeconds": 597,
+            "commenter": {
+              "id": "9000000039",
+              "login": "viewer111",
+              "displayName": "viewer111"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "hesRight",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "miami-chain",
+                  "version": "1"
+                }
+              ],
+              "userColor": "#DAA520"
+            }
+          }
+        },
+        {
+          "cursor": "eyJpZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImhrIjoiYnJvYWRjYXN0OjkwMDAwMDAwMDAyNyIsInNrIjoiQUFBQWtmUWdFSUFZNl9yTUF1TlZnQSJ9",
+          "node": {
+            "id": "00000000-0000-4000-8000-000000000013",
+            "createdAt": "2026-11-27T18:36:42.748Z",
+            "contentOffsetSeconds": 599,
+            "commenter": {
+              "id": "9000000040",
+              "login": "viewer112",
+              "displayName": "viewer112"
+            },
+            "message": {
+              "fragments": [
+                {
+                  "text": "I think u would love Michael Franzese newest video, he says the same things as u do but he's a EX MOB BOSS",
+                  "emote": null
+                }
+              ],
+              "userBadges": [
+                {
+                  "setID": "subscriber",
+                  "version": "0"
+                },
+                {
+                  "setID": "premium",
+                  "version": "1"
+                }
+              ],
+              "userColor": null
+            }
+          }
+        }
+      ],
+      "pageInfo": {
+        "hasNextPage": true
+      }
+    }
+  }
+}

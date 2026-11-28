@@ -1,0 +1,31 @@
+//! Platform-free core of the native Twitch client: everything here builds and is tested on the PC.
+//!
+//! - [`config`]: the values Twitch may change (client id, player types, usher parameters, ad markers),
+//!   with built-in defaults that a JSON file can override at runtime (ytnative's clients.json idea).
+//! - [`twitch`]: GQL (guest or signed in) and usher (playback token -> master playlist).
+//! - [`hls`]: master / media playlist parsing, Twitch's stitched-ad markers.
+//! - [`timeline`]: the ad-free output playlist built from a main and a backup upstream.
+//! - [`live`]: the upstream pollers that feed the timeline.
+
+pub mod auth;
+pub mod browse;
+pub mod chat;
+pub mod chatlayout;
+pub mod chatmsg;
+pub mod config;
+pub mod emotes;
+pub mod favorites;
+pub mod follow;
+pub mod gate;
+pub mod history;
+pub mod hls;
+pub mod http;
+pub mod live;
+pub mod points;
+pub mod prefs;
+pub mod server;
+pub mod timeline;
+pub mod twitch;
+pub mod vod;
+pub mod vodchat;
+pub mod vodplay;

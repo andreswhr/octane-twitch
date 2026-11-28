@@ -1,0 +1,48 @@
+name: Bug or TV report
+description: Something does not work, or you tried Octane on your TV and want to say how it went.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead. For a TV report, "it works" is fine too.
+    validations:
+      required: true
+  - type: input
+    id: tv
+    attributes:
+      label: TV model
+      placeholder: LG OLED55C5
+    validations:
+      required: true
+  - type: input
+    id: webos
+    attributes:
+      label: webOS version
+      description: In the TV's settings, under About This TV or TV Information.
+      placeholder: "10.3.0"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Octane version
+      description: Shown at the bottom of Settings.
+      placeholder: "0.1.0"
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How is the app installed?
+      options:
+        - Rooted TV (Homebrew Channel)
+        - Developer Mode
+        - Not sure
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        If you can reach the TV over SSH, the end of /tmp/octane-twitch/app.log. It never contains your sign-in token,
+        but it does contain the channels you opened and your Twitch login: remove them if you prefer.
+      render: text

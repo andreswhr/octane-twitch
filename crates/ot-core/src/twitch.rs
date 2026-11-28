@@ -1,0 +1,164 @@
+//! Twitch GQL and usher, asked as Twitch's TV app asks them (bolli-twitch's approach): plain queries,
+//! the TV app's client id, a per-device id, and the LG platform name.
+
+use crate::config::Config;
+use crate::http::{self, Agent};
+use anyhow::{anyhow, bail, Context};
+use serde_json::{json, Value};
+
+const GQL_URL: &str = "https://gql.twitch.tv/gql";
+const USHER: &str = "https://usher.ttvnw.net";
+
+pub struct Twitch {
+    pub cfg: Config,
+    agent: Agent,
+    device_id: String,
+    /// OAuth token of the signed-in account (None: guest).
+    pub auth: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Token {
+    pub value: String,
+    pub signature: String,
+    pub player_type: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveStream {
+    pub login: String,
+    pub viewers: u64,
+    pub game: String,
+    pub title: String,
+}
+
+impl Twitch {
+    pub fn new(cfg: Config, device_id: Option<String>) -> Twitch {
+        let agent = http::agent(&cfg.user_agent);
+        Twitch { cfg, agent, device_id: device_id.unwrap_or_else(|| random_id(32)), auth: None }
+    }
+
+    pub fn device_id(&self) -> &str {
+        &self.device_id
+    }
+
+    pub fn agent(&self) -> &Agent {
+        &self.agent
+    }
+
+    /// One GQL request; `data`, or an error with Twitch's messages. `as_guest`: without the account.
+    pub fn gql(&self, query: &str, variables: Value, as_guest: bool) -> anyhow::Result<Value> {
+        let mut req = self
+            .agent
+            .post(GQL_URL)
+            .set("Client-ID", &self.cfg.client_id)
+            .set("Device-Id", &self.device_id)
+            .set("Content-Type", "text/plain;charset=UTF-8");
+        let auth;
+        if let (false, Some(t)) = (as_guest, &self.auth) {
+            auth = format!("OAuth {t}");
+            req = req.set("Authorization", &auth);
+        }
+        let body = json!({ "query": query, "variables": variables }).to_string();
+        let reply: Value = match req.send_string(&body) {
+            Ok(r) => serde_json::from_str(&r.into_string()?)?,
+            Err(ureq::Error::Status(code, r)) => bail!("gql HTTP {code}: {}", r.into_string().unwrap_or_default()),
+            Err(e) => return Err(e.into()),
+        };
+        match reply.get("data") {
+            Some(d) if !d.is_null() => Ok(d.clone()),
+            _ => Err(anyhow!("gql: no data ({})", reply.get("errors").map(|e| e.to_string()).unwrap_or_default())),
+        }
+    }
+
+    pub fn top_streams(&self, n: u32) -> anyhow::Result<Vec<LiveStream>> {
+        let q = "query($n: Int) { streams(first: $n) { edges { node { title viewersCount broadcaster { login } game { name } } } } }";
+        let d = self.gql(q, json!({ "n": n }), true)?;
+        let edges = d["streams"]["edges"].as_array().context("streams.edges")?;
+        Ok(edges
+            .iter()
+            .map(|e| {
+                let n = &e["node"];
+                LiveStream {
+                    login: n["broadcaster"]["login"].as_str().unwrap_or_default().into(),
+                    viewers: n["viewersCount"].as_u64().unwrap_or(0),
+                    game: n["game"]["name"].as_str().unwrap_or_default().into(),
+                    title: n["title"].as_str().unwrap_or_default().into(),
+                }
+            })
+            .collect())
+    }
+
+    /// A live playback token as `player_type` / `platform`, asked as a guest (a signed-in token
+    /// carried stitched ads in every player type, per bolli-twitch).
+    pub fn live_token(&self, login: &str, player_type: &str, platform: &str) -> anyhow::Result<Token> {
+        let q = "query($id: String!, $platform: String!, $playerType: String!) { streamPlaybackAccessToken(channelName: $id, params: {platform: $platform, playerType: $playerType}) { value signature } }";
+        let d = self.gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), true)?;
+        let t = &d["streamPlaybackAccessToken"];
+        match (t["value"].as_str(), t["signature"].as_str()) {
+            (Some(v), Some(s)) => Ok(Token { value: v.into(), signature: s.into(), player_type: player_type.into() }),
+            _ => bail!("offline or no token for {login} ({player_type}/{platform})"),
+        }
+    }
+
+    pub fn live_master_url(&self, login: &str, t: &Token) -> String {
+        let mut pairs: Vec<(String, String)> = vec![("player_type".into(), t.player_type.clone())];
+        pairs.extend(self.cfg.usher_params.iter().cloned());
+        pairs.push(("token".into(), t.value.clone()));
+        pairs.push(("sig".into(), t.signature.clone()));
+        pairs.push(("p".into(), (rand_u64() % 10_000_000).to_string()));
+        let q: Vec<String> = pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect();
+        format!("{USHER}/api/channel/hls/{}.m3u8?{}", enc(&login.to_lowercase()), q.join("&"))
+    }
+
+    pub fn get(&self, url: &str) -> anyhow::Result<String> {
+        http::get_text(&self.agent, url)
+    }
+}
+
+/// Percent-encoding for query keys/values (RFC 3986 unreserved kept).
+pub fn enc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn rand_u64() -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.finish()
+}
+
+pub fn random_id(n: usize) -> String {
+    const CH: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    (0..n).map(|_| CH[(rand_u64() % CH.len() as u64) as usize] as char).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn enc_and_ids() {
+        assert_eq!(super::enc("a b/{\"x\"}"), "a%20b%2F%7B%22x%22%7D");
+        let id = super::random_id(32);
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+    }
+
+    /// Network test: `cargo test -p ot-core -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_token_and_master() {
+        let tw = super::Twitch::new(Default::default(), None);
+        let top = tw.top_streams(1).unwrap();
+        let t = tw.live_token(&top[0].login, "popout", "lg_web_tv").unwrap();
+        let m = tw.get(&tw.live_master_url(&top[0].login, &t)).unwrap();
+        assert!(m.contains("#EXT-X-STREAM-INF"));
+    }
+}

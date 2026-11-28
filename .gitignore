@@ -1,0 +1,9 @@
+target/
+out/
+ref/
+tools/local.env
+notes/
+# Local agent instructions (personal rules, hosts)
+AGENTS.md
+CLAUDE.md
+GEMINI.md

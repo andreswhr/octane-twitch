@@ -1,0 +1,348 @@
+//! Live playback for the UI: the proxy's ad-free playlist into the TV's own HLS player (com.webos.media,
+//! the default engine). `play(login)` / `stop()`; `tick()` drains the media service's replies.
+//! Past broadcasts and clips go straight to the same player (`play_url`: Twitch's VOD playlists carry no ads),
+//! with the position, length, seek and end the way Stremio Origin reads them (video_webos.c).
+
+use crate::luna::Luna;
+use crate::log;
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
+use ot_core::server::Proxy;
+
+const TAG_LOAD: u64 = 1;
+const TAG_EVENTS: u64 = 2;
+const TAG_OTHER: u64 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Phase {
+    Idle,
+    Loading,
+    Playing,
+    /// The stream ended (usher no longer finds the channel), or the video reached its end.
+    Ended,
+    /// The video could not play.
+    Failed,
+}
+
+pub struct Player {
+    luna: Luna,
+    replies: Receiver<(u64, String)>,
+    pub proxy: Proxy,
+    app_id: String,
+    window_id: Option<String>,
+    media_id: Option<String>,
+    generation: u64,
+    load_sent: Option<Instant>,
+    pub phase: Phase,
+    pub login: String,
+    pub video: String,
+    pub first_frame_ms: Option<u128>,
+    pub buffering: u32,
+    seen_breaks: u64,
+    /// A video or clip (not the live proxy): its address, whether HLS, where it starts.
+    vod: Option<(String, bool)>,
+    start_at: f64,
+    /// Position and length (s) as the TV reports them.
+    pub position: f64,
+    pub duration: f64,
+    pub paused: bool,
+    seek_wait: Option<Instant>,
+    pub error: String,
+    /// Test hook: the pipeline's own volume at 0.
+    pub silent: bool,
+    /// A live stream's session is built but the picture waits (Twitch's content gate shows: bolli player.ts
+    /// prefetches the session meanwhile); false lets it load.
+    pub hold: bool,
+}
+
+impl Player {
+    pub fn new(luna: Luna, replies: Receiver<(u64, String)>, proxy: Proxy, app_id: &str, window_id: Option<String>) -> Player {
+        Player {
+            luna,
+            replies,
+            proxy,
+            app_id: app_id.to_string(),
+            window_id,
+            media_id: None,
+            generation: 0,
+            load_sent: None,
+            phase: Phase::Idle,
+            login: String::new(),
+            video: String::new(),
+            first_frame_ms: None,
+            buffering: 0,
+            seen_breaks: 0,
+            vod: None,
+            start_at: 0.0,
+            position: 0.0,
+            duration: 0.0,
+            paused: false,
+            seek_wait: None,
+            error: String::new(),
+            silent: false,
+            hold: false,
+        }
+    }
+
+    pub fn is_vod(&self) -> bool {
+        self.vod.is_some()
+    }
+
+    /// Waiting for the address of a video or clip (asked on the catalog worker): shows Loading.
+    pub fn prepare(&mut self, key: &str) {
+        self.stop();
+        self.login = key.to_string();
+        self.phase = Phase::Loading;
+        self.first_frame_ms = None;
+        self.video.clear();
+        self.position = 0.0;
+        self.duration = 0.0;
+        self.paused = false;
+        self.error.clear();
+    }
+
+    /// A past broadcast (HLS) or a clip (an MP4 file), starting at `start` s.
+    pub fn play_url(&mut self, url: &str, hls: bool, start: f64) {
+        self.unload();
+        self.vod = Some((url.to_string(), hls));
+        self.start_at = start;
+        self.position = start;
+        self.phase = Phase::Loading;
+        self.load_sent = None;
+        log(&format!("player: video ({}) from {start:.0} s", if hls { "hls" } else { "file" }));
+        self.load();
+    }
+
+    pub fn fail(&mut self, why: &str) {
+        self.unload();
+        self.error = why.to_string();
+        self.phase = Phase::Failed;
+    }
+
+    fn load(&mut self) {
+        self.load_sent = Some(Instant::now());
+        let win = self.window_id.as_deref().map(|w| format!(r#","windowId":"{w}""#)).unwrap_or_default();
+        let (uri, hls) = match &self.vod {
+            Some((u, h)) => (u.clone(), *h),
+            None => (self.proxy.master_url(), true),
+        };
+        // As Stremio Origin loads it: the HLS name beside "option" (webOS 5+), none for a file.
+        let tr = if hls { r#""mediaTransportType":"HLS","# } else { "" };
+        let load = format!(
+            r#"{{"uri":{},"type":"media","payload":{{{tr}"option":{{"appId":"{}"{win},"useSeekableRanges":true,"bufferControl":{{"userBufferCtrl":false}}}}}}}}"#,
+            serde_json::Value::String(uri),
+            self.app_id
+        );
+        if let Err(e) = self.luna.call("luna://com.webos.media/load", &load, TAG_LOAD) {
+            log(&format!("player: {e:#}"));
+        }
+    }
+
+    fn simple(&self, method: &str) {
+        if let Some(mid) = &self.media_id {
+            let _ = self.luna.call(&format!("luna://com.webos.media/{method}"), &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if !self.paused {
+            self.paused = true;
+            self.simple("pause");
+        }
+    }
+
+    pub fn resume(&mut self) {
+        if self.paused {
+            self.paused = false;
+            self.simple("play");
+        }
+    }
+
+    /// Jumps to `to` s (videos and clips).
+    pub fn seek(&mut self, to: f64) {
+        let to = if self.duration > 0.0 { to.clamp(0.0, (self.duration - 1.0).max(0.0)) } else { to.max(0.0) };
+        self.position = to;
+        self.seek_wait = Some(Instant::now());
+        if let Some(mid) = &self.media_id {
+            let _ = self.luna.call("luna://com.webos.media/seek", &format!(r#"{{"mediaId":"{mid}","position":{}}}"#, (to * 1000.0) as u64), TAG_OTHER);
+        } else {
+            self.start_at = to;
+        }
+        self.resume();
+    }
+
+    pub fn play(&mut self, login: &str) {
+        self.unload();
+        self.vod = None;
+        self.error.clear();
+        self.login = login.to_string();
+        self.hold = false;
+        self.phase = Phase::Loading;
+        self.first_frame_ms = None;
+        self.video.clear();
+        self.seen_breaks = 0;
+        self.generation = self.proxy.generation();
+        self.proxy.switch(login);
+        log(&format!("player: play {login}"));
+    }
+
+    pub fn stop(&mut self) {
+        self.unload();
+        if self.vod.take().is_none() {
+            self.proxy.stop();
+        }
+        self.phase = Phase::Idle;
+    }
+
+    fn unload(&mut self) {
+        if let Some(mid) = self.media_id.take() {
+            let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
+        }
+    }
+
+    pub fn in_break(&self) -> bool {
+        self.proxy.in_break()
+    }
+
+    /// True once per new ad break (bolli's "commercial break skipped" notice).
+    pub fn new_break(&mut self) -> bool {
+        let b = self.proxy.breaks();
+        if b > self.seen_breaks {
+            self.seen_breaks = b;
+            return true;
+        }
+        false
+    }
+
+    pub fn tick(&mut self) {
+        if self.vod.is_none() && matches!(self.phase, Phase::Loading | Phase::Playing) && self.proxy.offline() {
+            log(&format!("player: stream ended: {}", self.login));
+            self.unload();
+            self.proxy.stop();
+            self.phase = Phase::Ended;
+        }
+        // The proxy found no session for the channel (usher refused it): the app tells why (bolli session.ts classify).
+        if self.vod.is_none() && self.phase == Phase::Loading && !self.proxy.offline() {
+            if let Some(e) = self.proxy.error() {
+                log(&format!("player: live failed: {e}"));
+                self.error = e;
+                self.unload();
+                self.proxy.stop();
+                self.phase = Phase::Failed;
+                return;
+            }
+        }
+        let gen = self.proxy.generation();
+        if self.vod.is_none() && self.phase == Phase::Loading && !self.hold && gen != self.generation && self.media_id.is_none() {
+            self.generation = gen;
+            self.load();
+        }
+        while let Ok((tag, payload)) = self.replies.try_recv() {
+            match tag {
+                TAG_LOAD => {
+                    let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
+                    match v["mediaId"].as_str() {
+                        Some(mid) if self.phase == Phase::Loading => {
+                            self.media_id = Some(mid.to_string());
+                            let _ = self.luna.call("luna://com.webos.media/subscribe", &format!(r#"{{"mediaId":"{mid}","subscribe":true}}"#), TAG_EVENTS);
+                            let _ = self.luna.call("luna://com.webos.media/notifyForeground", &format!(r#"{{"connectionId":"{mid}"}}"#), TAG_OTHER);
+                            if self.silent {
+                                let _ = self.luna.call("luna://com.webos.media/setVolume", &format!(r#"{{"mediaId":"{mid}","volume":0}}"#), TAG_OTHER);
+                            }
+                            let _ = self.luna.call("luna://com.webos.media/play", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
+                            if self.vod.is_some() && self.start_at > 1.0 {
+                                let at = self.start_at;
+                                self.seek(at);
+                            }
+                        }
+                        Some(mid) => {
+                            // Left while it loaded: nobody's pipeline.
+                            let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
+                        }
+                        None => log(&format!("player: load refused: {payload}")),
+                    }
+                }
+                TAG_EVENTS => {
+                    let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
+                    // A pipeline just unloaded (another quality of the same video) ends its subscription with
+                    // "<pipeline> is not running.", no mediaId: not the new one's error.
+                    if v["returnValue"] == serde_json::Value::Bool(false) && v.get("mediaId").is_none() {
+                        continue;
+                    }
+                    if v["mediaId"].as_str().is_some_and(|m| Some(m) != self.media_id.as_deref())
+                        && v.get("currentTime").is_none()
+                    {
+                        continue;
+                    }
+                    if let Some(vi) = v.get("videoInfo") {
+                        self.video = format!("{}x{}@{}", vi["width"], vi["height"], vi["frameRate"]);
+                    }
+                    if v.get("playing").is_some() && self.phase == Phase::Loading {
+                        self.phase = Phase::Playing;
+                        self.first_frame_ms = self.load_sent.map(|t| t.elapsed().as_millis());
+                        log(&format!("player: playing after {:?} ms", self.first_frame_ms));
+                    }
+                    if v.get("bufferingStart").is_some() {
+                        self.buffering += 1;
+                    }
+                    if v.get("error").is_some() {
+                        log(&format!("player: event {payload}"));
+                    }
+                    if self.vod.is_some() {
+                        self.vod_event(&payload);
+                    }
+                }
+                _ => {
+                    if payload.contains("\"returnValue\":false") {
+                        log(&format!("player: call failed: {payload}"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Player {
+    /// A video's clock and end, read as Stremio Origin reads them: the first number after a key
+    /// ({"currentTime":{"currentTime":8580}} nests it), in ms.
+    fn vod_event(&mut self, p: &str) {
+        // The first value of `key` that is a number (an object at the outer one is skipped).
+        let num = |key: &str| -> Option<f64> {
+            let mut from = 0;
+            while let Some(i) = p[from..].find(key) {
+                let rest = p[from + i + key.len()..].trim_start();
+                let n: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                if let Ok(v) = n.parse() {
+                    return Some(v);
+                }
+                from += i + key.len();
+            }
+            None
+        };
+        let waiting = self.seek_wait.is_some_and(|t| t.elapsed().as_secs() < 8);
+        if p.contains("seekDone") {
+            self.seek_wait = None;
+        }
+        if let Some(v) = num("\"currentTime\":") {
+            if !waiting {
+                self.position = v / 1000.0;
+            }
+        }
+        if let Some(d) = num("\"duration\":") {
+            if d > 0.0 {
+                self.duration = d / 1000.0;
+            }
+        }
+        if p.contains("endOfStream") {
+            log("player: video ended");
+            self.unload();
+            self.phase = Phase::Ended;
+        }
+        if p.contains("errorText") && !p.contains("\"No Error\"") && self.phase == Phase::Loading {
+            log(&format!("player: video error: {}", p.chars().take(300).collect::<String>()));
+            self.error = "This video could not be played.".into();
+            self.unload();
+            self.phase = Phase::Failed;
+        }
+    }
+}

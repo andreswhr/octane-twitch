@@ -1,0 +1,254 @@
+{
+  "data": {
+    "users": [
+      {
+        "displayName": "channel_c",
+        "id": "9001",
+        "lastBroadcast": {
+          "game": {
+            "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/32399-{width}x{height}.jpg",
+            "displayName": "Counter-Strike",
+            "id": "32399",
+            "name": "Counter-Strike"
+          },
+          "startedAt": "2026-11-28T03:44:16.646158Z"
+        },
+        "login": "channel_c",
+        "profileImageURL": "https://static-cdn.jtvnw.net/jtv_user_pictures/example-profile_image-50x50.png",
+        "stream": {
+          "contentClassificationLabelPolicyProperties": {
+            "contentGateProperties": {
+              "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+            },
+            "signPostProperties": {
+              "signPost": "SIGN_POST_TYPE_MATURE"
+            }
+          },
+          "createdAt": "2026-11-28T03:44:10Z",
+          "game": {
+            "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/32399-{width}x{height}.jpg",
+            "displayName": "Counter-Strike",
+            "id": "32399",
+            "name": "Counter-Strike"
+          },
+          "height": 1080,
+          "id": "900000000002",
+          "isDualFormat": false,
+          "previewImageURL": "https://static-cdn.jtvnw.net/previews-ttv/live_user_channel_c-{width}x{height}.jpg",
+          "title": "Example title 39",
+          "viewersCount": 31689,
+          "width": 1920
+        },
+        "videos": {
+          "edges": [
+            {
+              "cursor": "9000000003|376986|2026-11-27T11:43:46Z|12417",
+              "node": {
+                "broadcastType": "ARCHIVE",
+                "contentClassificationLabelPolicyProperties": {
+                  "contentGateProperties": {
+                    "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                  },
+                  "signPostProperties": {
+                    "signPost": "SIGN_POST_TYPE_MATURE"
+                  }
+                },
+                "createdAt": "2026-11-28T03:44:17Z",
+                "game": {
+                  "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/32399-{width}x{height}.jpg",
+                  "displayName": "Counter-Strike",
+                  "id": "32399",
+                  "name": "Counter-Strike"
+                },
+                "id": "9000000004",
+                "lengthSeconds": 24310,
+                "previewThumbnailURL": "https://vod-secure.twitch.tv/_404/404_processing_{width}x{height}.png",
+                "title": "Example title 40",
+                "viewCount": 721
+              }
+            },
+            {
+              "cursor": "9000000003|376986|2026-11-27T11:43:46Z|12417",
+              "node": {
+                "broadcastType": "ARCHIVE",
+                "contentClassificationLabelPolicyProperties": {
+                  "contentGateProperties": {
+                    "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                  },
+                  "signPostProperties": {
+                    "signPost": "SIGN_POST_TYPE_MATURE"
+                  }
+                },
+                "createdAt": "2026-11-27T11:43:46Z",
+                "game": {
+                  "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/32399-{width}x{height}.jpg",
+                  "displayName": "Counter-Strike",
+                  "id": "32399",
+                  "name": "Counter-Strike"
+                },
+                "id": "9000000003",
+                "lengthSeconds": 12417,
+                "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/dgeft87wbj63p/90000000000000000005_channel_c_900000000006_9000000007//thumb/thumb0-{width}x{height}.jpg",
+                "title": "Example title 41",
+                "viewCount": 376986
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true
+          }
+        }
+      },
+      {
+        "displayName": "channel_a",
+        "id": "9008",
+        "lastBroadcast": {
+          "game": {
+            "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/18122-{width}x{height}.jpg",
+            "displayName": "World of Warcraft",
+            "id": "18122",
+            "name": "World of Warcraft"
+          },
+          "startedAt": "2026-11-28T02:41:22.985787Z"
+        },
+        "login": "channel_a",
+        "profileImageURL": "https://static-cdn.jtvnw.net/jtv_user_pictures/example-profile_image-50x50.png",
+        "stream": null,
+        "videos": {
+          "edges": [
+            {
+              "cursor": "9000000009|234287|2026-11-24T17:16:04Z|26236",
+              "node": {
+                "broadcastType": "ARCHIVE",
+                "contentClassificationLabelPolicyProperties": {
+                  "contentGateProperties": {
+                    "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                  },
+                  "signPostProperties": {
+                    "signPost": "SIGN_POST_NOT_REQUIRED"
+                  }
+                },
+                "createdAt": "2026-11-27T17:53:43Z",
+                "game": {
+                  "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg",
+                  "displayName": "Just Chatting",
+                  "id": "509658",
+                  "name": "Just Chatting"
+                },
+                "id": "9000000010",
+                "lengthSeconds": 31656,
+                "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d3fi1amfgojobc/90000000000000000005_channel_a_900000000011_9000000012//thumb/thumb0-{width}x{height}.jpg",
+                "title": "Example title 42",
+                "viewCount": 295754
+              }
+            },
+            {
+              "cursor": "9000000009|234287|2026-11-24T17:16:04Z|26236",
+              "node": {
+                "broadcastType": "ARCHIVE",
+                "contentClassificationLabelPolicyProperties": {
+                  "contentGateProperties": {
+                    "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                  },
+                  "signPostProperties": {
+                    "signPost": "SIGN_POST_NOT_REQUIRED"
+                  }
+                },
+                "createdAt": "2026-11-24T17:16:04Z",
+                "game": {
+                  "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/18122-{width}x{height}.jpg",
+                  "displayName": "World of Warcraft",
+                  "id": "18122",
+                  "name": "World of Warcraft"
+                },
+                "id": "9000000009",
+                "lengthSeconds": 26236,
+                "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d3fi1amfgojobc/90000000000000000005_channel_a_900000000013_9000000014//thumb/thumb0-{width}x{height}.jpg",
+                "title": "Example title 43",
+                "viewCount": 234287
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true
+          }
+        }
+      },
+      {
+        "displayName": "channel_b",
+        "id": "9015",
+        "lastBroadcast": {
+          "game": {
+            "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/900000016_IGDB-{width}x{height}.jpg",
+            "displayName": "Warhammer Survivors",
+            "id": "900000016",
+            "name": "Warhammer Survivors"
+          },
+          "startedAt": "2026-11-28T00:16:32.815437Z"
+        },
+        "login": "channel_b",
+        "profileImageURL": "https://static-cdn.jtvnw.net/jtv_user_pictures/example-profile_image-50x50.jpeg",
+        "stream": null,
+        "videos": {
+          "edges": [
+            {
+              "cursor": "9000000017|91439|2026-11-26T15:48:12Z|29737",
+              "node": {
+                "broadcastType": "ARCHIVE",
+                "contentClassificationLabelPolicyProperties": {
+                  "contentGateProperties": {
+                    "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                  },
+                  "signPostProperties": {
+                    "signPost": "SIGN_POST_NOT_REQUIRED"
+                  }
+                },
+                "createdAt": "2026-11-27T15:17:16Z",
+                "game": {
+                  "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg",
+                  "displayName": "Just Chatting",
+                  "id": "509658",
+                  "name": "Just Chatting"
+                },
+                "id": "9000000018",
+                "lengthSeconds": 32321,
+                "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d3stzm2eumvgb4/90000000000000000005_channel_b_900000000019_9000000020//thumb/thumb0-{width}x{height}.jpg",
+                "title": "Example title 44",
+                "viewCount": 143833
+              }
+            },
+            {
+              "cursor": "9000000017|91439|2026-11-26T15:48:12Z|29737",
+              "node": {
+                "broadcastType": "ARCHIVE",
+                "contentClassificationLabelPolicyProperties": {
+                  "contentGateProperties": {
+                    "contentGate": "CONTENT_GATE_NOT_REQUIRED"
+                  },
+                  "signPostProperties": {
+                    "signPost": "SIGN_POST_NOT_REQUIRED"
+                  }
+                },
+                "createdAt": "2026-11-26T15:48:12Z",
+                "game": {
+                  "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/509658-{width}x{height}.jpg",
+                  "displayName": "Just Chatting",
+                  "id": "509658",
+                  "name": "Just Chatting"
+                },
+                "id": "9000000017",
+                "lengthSeconds": 29737,
+                "previewThumbnailURL": "https://static-cdn.jtvnw.net/cf_vods/d3stzm2eumvgb4/90000000000000000005_channel_b_900000000021_9000000022//thumb/thumb0-{width}x{height}.jpg",
+                "title": "Example title 45",
+                "viewCount": 91439
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true
+          }
+        }
+      }
+    ]
+  }
+}

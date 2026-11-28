@@ -1,0 +1,38 @@
+name: Release
+
+# Push a tag such as v0.1.0 (the same version as Cargo.toml and appinfo.json) to publish its ipk.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ziglang==0.13.0
+      - name: Check the tag against the version
+        shell: bash
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml version $ver"; exit 1; }
+      - name: Build the ipk
+        shell: bash
+        run: sh tools/build-tv.sh
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release notes are this version's section of CHANGELOG.md.
+          awk -v v="## [${GITHUB_REF_NAME#v}]" 'index($0, v) == 1 {f = 1; next} /^## /{f = 0} f' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" out/ipk/*.ipk --title "$GITHUB_REF_NAME" --notes-file notes.md

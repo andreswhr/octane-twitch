@@ -1,0 +1,546 @@
+//! User preferences persisted in `data/prefs.json`, matching bolli-twitch's Settings defaults
+//! (`views/account/settings.ts`, `chat/prefs.ts`, `views/player/chat-choice.ts`, and related
+//! modules). Pure: no platform code, so it is tested on the PC.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// File name inside the app's `data/` directory (`data/prefs.json`).
+pub const FILE_NAME: &str = "prefs.json";
+
+/// Screen opened on app startup (`views/start-page.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartPage {
+    Home,
+    History,
+    Favorites,
+    Following,
+    Browse,
+    Search,
+}
+
+impl Default for StartPage {
+    fn default() -> Self {
+        Self::Home
+    }
+}
+
+impl StartPage {
+    pub const ALL: &'static [Self] = &[
+        Self::Home,
+        Self::History,
+        Self::Favorites,
+        Self::Following,
+        Self::Browse,
+        Self::Search,
+    ];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Where local watch history is displayed (`api/history.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryMode {
+    Favorites,
+    Page,
+    Off,
+}
+
+impl Default for HistoryMode {
+    fn default() -> Self {
+        Self::Favorites
+    }
+}
+
+impl HistoryMode {
+    pub const ALL: &'static [Self] = &[Self::Favorites, Self::Page, Self::Off];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Remembered starting stream quality (`player/session.ts` `QUALITY_KEY`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QualityPref {
+    pub height: u32,
+    pub fps: u32,
+}
+
+/// Chat placement when shown beside the video (`chat/prefs.ts` `chatSide`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatSide {
+    Right,
+    Left,
+    Bottom,
+    Top,
+}
+
+impl Default for ChatSide {
+    fn default() -> Self {
+        Self::Right
+    }
+}
+
+impl ChatSide {
+    pub const ALL: &'static [Self] = &[Self::Right, Self::Left, Self::Bottom, Self::Top];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Chat placement when overlaid on top of the video (`chat/prefs.ts` `chatPosition`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatPosition {
+    Right,
+    Left,
+    Bottom,
+    Custom,
+}
+
+impl Default for ChatPosition {
+    fn default() -> Self {
+        Self::Right
+    }
+}
+
+impl ChatPosition {
+    pub const ALL: &'static [Self] = &[Self::Right, Self::Left, Self::Bottom, Self::Custom];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Height of a side-overlaid chat panel (`chat/prefs.ts` `chatHeight`; default `Tall`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatHeight {
+    Tall,
+    Full,
+    Half,
+}
+
+impl Default for ChatHeight {
+    fn default() -> Self {
+        Self::Tall
+    }
+}
+
+impl ChatHeight {
+    pub const ALL: &'static [Self] = &[Self::Full, Self::Tall, Self::Half];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Layout style of a horizontal bottom/top chat strip (`chat/prefs.ts` `chatBottom`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatStripStyle {
+    Ticker,
+    Band,
+    One,
+}
+
+impl Default for ChatStripStyle {
+    fn default() -> Self {
+        Self::Ticker
+    }
+}
+
+impl ChatStripStyle {
+    pub const ALL: &'static [Self] = &[Self::Ticker, Self::Band, Self::One];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// How the video fits beside a horizontal chat strip (`chat/prefs.ts` `chatPicture`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatPicture {
+    Fit,
+    Fill,
+}
+
+impl Default for ChatPicture {
+    fn default() -> Self {
+        Self::Fit
+    }
+}
+
+impl ChatPicture {
+    pub const ALL: &'static [Self] = &[Self::Fit, Self::Fill];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Custom user-positioned chat box in UI layout coordinates (`chat-choice.ts` `chatBox`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatBox {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Chat text/emote scale (`chat/prefs.ts` `chatSize`; default `Medium`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatSize {
+    Tiny,
+    Small,
+    Medium,
+    Large,
+}
+
+impl Default for ChatSize {
+    fn default() -> Self {
+        Self::Medium
+    }
+}
+
+impl ChatSize {
+    pub const ALL: &'static [Self] = &[Self::Tiny, Self::Small, Self::Medium, Self::Large];
+
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Tiny => 0.70,
+            Self::Small => 0.85,
+            Self::Medium => 1.00,
+            Self::Large => 1.20,
+        }
+    }
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Background style when chat is overlaid over the video (`chat/prefs.ts` `chatBackground`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatBackground {
+    Panel,
+    Bubbles,
+    None,
+}
+
+impl Default for ChatBackground {
+    fn default() -> Self {
+        Self::Panel
+    }
+}
+
+impl ChatBackground {
+    pub const ALL: &'static [Self] = &[Self::Panel, Self::Bubbles, Self::None];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Master emote display mode (`chat/prefs.ts` `chatEmotes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatEmotesMode {
+    Pictures,
+    Text,
+    Hidden,
+    Kinds,
+}
+
+impl Default for ChatEmotesMode {
+    fn default() -> Self {
+        Self::Pictures
+    }
+}
+
+impl ChatEmotesMode {
+    pub const ALL: &'static [Self] = &[Self::Pictures, Self::Text, Self::Hidden, Self::Kinds];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Per-category emote rendering mode when `chat_emotes == ChatEmotesMode::Kinds`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EmoteDisplay {
+    Pictures,
+    Text,
+    Hidden,
+}
+
+impl Default for EmoteDisplay {
+    fn default() -> Self {
+        Self::Pictures
+    }
+}
+
+impl EmoteDisplay {
+    pub const ALL: &'static [Self] = &[Self::Pictures, Self::Text, Self::Hidden];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
+/// Allowed `chat_fade_secs` values (`chat/prefs.ts` `chatFade`: `0` = stay).
+pub const CHAT_FADE_VALUES: &[u16] = &[0, 15, 30, 60];
+
+/// All persisted user preferences for `octane-twitch` (`data/prefs.json`), with bolli-twitch's
+/// exact default values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    // ---- General ----
+    pub start_page: StartPage,
+    pub history_mode: HistoryMode,
+
+    // ---- Playback ----
+    /// Remembered starting quality (`None` = Auto).
+    pub remembered_quality: Option<QualityPref>,
+    /// Show a brief toast when a commercial break is skipped (bolli default: `true`).
+    pub ads_notice: bool,
+    /// Show mature-content warning before playing mature channels (bolli default: `false`, i.e. `skipGate = true`).
+    pub mature_warning: bool,
+
+    // ---- Chat ----
+    /// Open player with chat visible (bolli default: `true`, i.e. `chatHidden = false`).
+    pub chat_shown: bool,
+    /// Overlay chat on top of the video instead of beside it (bolli default: `false`).
+    pub chat_over: bool,
+    pub chat_side: ChatSide,
+    pub chat_position: ChatPosition,
+    pub chat_height: ChatHeight,
+    pub chat_bottom: ChatStripStyle,
+    pub chat_picture: ChatPicture,
+    pub chat_box: Option<ChatBox>,
+    pub chat_size: ChatSize,
+    pub chat_background: ChatBackground,
+    pub chat_times: bool,
+    pub chat_avatars: bool,
+    /// Seconds before old chat messages fade out (`0`, `15`, `30`, or `60`; `0` = stay).
+    pub chat_fade_secs: u16,
+    pub chat_emotes: ChatEmotesMode,
+    pub chat_emotes_twitch: EmoteDisplay,
+    pub chat_emotes_channel: EmoteDisplay,
+    pub chat_emotes_other: EmoteDisplay,
+    pub chat_emotes_word: EmoteDisplay,
+    /// Show gift sub and raid notices in chat (bolli default: `true`).
+    pub extra_notices: bool,
+    /// Auto-claim channel points bonus while watching signed in (bolli default: `true`).
+    pub claim_points_bonus: bool,
+
+    // ---- Favorites ----
+    pub favorites_live_row: bool,
+    pub favorites_all_row: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            start_page: StartPage::Home,
+            history_mode: HistoryMode::Favorites,
+
+            remembered_quality: None,
+            ads_notice: true,
+            mature_warning: false,
+
+            chat_shown: true,
+            chat_over: false,
+            chat_side: ChatSide::Right,
+            chat_position: ChatPosition::Right,
+            chat_height: ChatHeight::Tall,
+            chat_bottom: ChatStripStyle::Ticker,
+            chat_picture: ChatPicture::Fit,
+            chat_box: None,
+            chat_size: ChatSize::Medium,
+            chat_background: ChatBackground::Panel,
+            chat_times: false,
+            chat_avatars: false,
+            chat_fade_secs: 0,
+            chat_emotes: ChatEmotesMode::Pictures,
+            chat_emotes_twitch: EmoteDisplay::Pictures,
+            chat_emotes_channel: EmoteDisplay::Pictures,
+            chat_emotes_other: EmoteDisplay::Pictures,
+            chat_emotes_word: EmoteDisplay::Pictures,
+            extra_notices: true,
+            // bolli's default is on; here it waits for the viewer to switch it on (it acts on their account).
+            claim_points_bonus: false,
+
+            favorites_live_row: true,
+            favorites_all_row: true,
+        }
+    }
+}
+
+impl Prefs {
+    /// Returns `<dir>/prefs.json`.
+    pub fn path(dir: &Path) -> PathBuf {
+        dir.join(FILE_NAME)
+    }
+
+    /// Loads preferences from `<dir>/prefs.json`, falling back to [`Prefs::default`] if the file
+    /// does not exist or cannot be parsed. Unknown or invalid `chat_fade_secs` values are snapped
+    /// to `0`.
+    pub fn load(dir: &Path) -> Self {
+        let Ok(raw) = fs::read_to_string(Self::path(dir)) else {
+            return Self::default();
+        };
+        let Ok(mut prefs) = serde_json::from_str::<Self>(&raw) else {
+            return Self::default();
+        };
+        prefs.sanitize();
+        prefs
+    }
+
+    /// Saves preferences as pretty JSON to `<dir>/prefs.json`, creating `dir` if needed.
+    /// Writes via a temporary file and renames so a crash never leaves a truncated file.
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        let mut clean = self.clone();
+        clean.sanitize();
+        crate::favorites::atomic_write_json(dir, FILE_NAME, &clean)
+    }
+
+    fn sanitize(&mut self) {
+        if !CHAT_FADE_VALUES.contains(&self.chat_fade_secs) {
+            self.chat_fade_secs = 0;
+        }
+        if let Some(q) = self.remembered_quality {
+            if q.height == 0 {
+                self.remembered_quality = None;
+            }
+        }
+        if let Some(b) = self.chat_box {
+            if b.width < 200 || b.height < 100 {
+                self.chat_box = None;
+            }
+        }
+    }
+}
+
+fn cycle<T: Copy + PartialEq>(all: &[T], current: T, delta: isize) -> T {
+    let idx = all.iter().position(|&v| v == current).unwrap_or(0) as isize;
+    let n = all.len() as isize;
+    let next = ((idx + delta) % n + n) % n;
+    all[next as usize]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("ot_prefs_test_{}_{}", tag, std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        p
+    }
+
+    #[test]
+    fn defaults_match_bolli() {
+        let p = Prefs::default();
+        assert_eq!(p.start_page, StartPage::Home);
+        assert_eq!(p.history_mode, HistoryMode::Favorites);
+        assert_eq!(p.remembered_quality, None);
+        assert!(p.ads_notice);
+        assert!(!p.mature_warning);
+        assert!(p.chat_shown);
+        assert!(!p.chat_over);
+        assert_eq!(p.chat_side, ChatSide::Right);
+        assert_eq!(p.chat_position, ChatPosition::Right);
+        assert_eq!(p.chat_height, ChatHeight::Tall);
+        assert_eq!(p.chat_bottom, ChatStripStyle::Ticker);
+        assert_eq!(p.chat_picture, ChatPicture::Fit);
+        assert_eq!(p.chat_box, None);
+        assert_eq!(p.chat_size, ChatSize::Medium);
+        assert_eq!(p.chat_background, ChatBackground::Panel);
+        assert!(!p.chat_times);
+        assert!(!p.chat_avatars);
+        assert_eq!(p.chat_fade_secs, 0);
+        assert_eq!(p.chat_emotes, ChatEmotesMode::Pictures);
+        assert_eq!(p.chat_emotes_twitch, EmoteDisplay::Pictures);
+        assert_eq!(p.chat_emotes_channel, EmoteDisplay::Pictures);
+        assert_eq!(p.chat_emotes_other, EmoteDisplay::Pictures);
+        assert_eq!(p.chat_emotes_word, EmoteDisplay::Pictures);
+        assert!(p.extra_notices);
+        assert!(!p.claim_points_bonus);
+        assert!(p.favorites_live_row);
+        assert!(p.favorites_all_row);
+    }
+
+    #[test]
+    fn load_missing_and_corrupt_returns_defaults() {
+        let dir = temp_dir("missing");
+        assert_eq!(Prefs::load(&dir), Prefs::default());
+
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(Prefs::path(&dir), "{ not valid json").unwrap();
+        assert_eq!(Prefs::load(&dir), Prefs::default());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_and_load_roundtrip_and_partial_json_fallback() {
+        let dir = temp_dir("roundtrip");
+        let mut p = Prefs::default();
+        p.start_page = StartPage::Following;
+        p.remembered_quality = Some(QualityPref { height: 1080, fps: 60 });
+        p.chat_over = true;
+        p.chat_position = ChatPosition::Custom;
+        p.chat_box = Some(ChatBox { left: 100, top: 80, width: 360, height: 500 });
+        p.chat_fade_secs = 30;
+        p.chat_emotes = ChatEmotesMode::Kinds;
+        p.chat_emotes_word = EmoteDisplay::Text;
+        p.claim_points_bonus = false;
+
+        p.save(&dir).unwrap();
+        assert!(Prefs::path(&dir).exists());
+        assert_eq!(Prefs::load(&dir), p);
+
+        // Overwriting existing file works cleanly too.
+        p.ads_notice = false;
+        p.save(&dir).unwrap();
+        assert_eq!(Prefs::load(&dir).ads_notice, false);
+
+        // Partial JSON fills missing fields with bolli defaults and sanitizes bad fade/box values.
+        fs::write(
+            Prefs::path(&dir),
+            r#"{"start_page":"browse","chat_fade_secs":99,"chat_box":{"left":0,"top":0,"width":50,"height":50}}"#,
+        )
+        .unwrap();
+        let loaded = Prefs::load(&dir);
+        assert_eq!(loaded.start_page, StartPage::Browse);
+        assert_eq!(loaded.chat_fade_secs, 0);
+        assert_eq!(loaded.chat_box, None);
+        assert!(loaded.ads_notice);
+        assert!(!loaded.claim_points_bonus);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enum_step_cycles_both_directions() {
+        assert_eq!(StartPage::Home.step(1), StartPage::History);
+        assert_eq!(StartPage::Home.step(-1), StartPage::Search);
+        assert_eq!(ChatSize::Medium.scale(), 1.0);
+    }
+}

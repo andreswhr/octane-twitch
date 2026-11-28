@@ -1,0 +1,26 @@
+{
+  "total": 3,
+  "data": [
+    {
+      "broadcaster_id": "9008",
+      "broadcaster_login": "channel_a",
+      "broadcaster_name": "Channel_A",
+      "followed_at": "2025-06-01T12:00:00Z"
+    },
+    {
+      "broadcaster_id": "9015",
+      "broadcaster_login": "channel_b",
+      "broadcaster_name": "Channel_B",
+      "followed_at": "2025-05-15T10:30:00Z"
+    },
+    {
+      "broadcaster_id": "9001",
+      "broadcaster_login": "channel_c",
+      "broadcaster_name": "Channel_C",
+      "followed_at": "2024-11-20T18:00:00Z"
+    }
+  ],
+  "pagination": {
+    "cursor": "eyJiIjpudWxsfQ"
+  }
+}

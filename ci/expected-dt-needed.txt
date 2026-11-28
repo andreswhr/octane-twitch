@@ -1,0 +1,8 @@
+# DT_NEEDED of the TV binary (checked by tools/mkipk.py). A new entry must exist on every supported firmware.
+libSDL2-2.0.so.0
+libGLESv2.so.2
+libpthread.so.0
+libc.so.6
+libdl.so.2
+libSDL2_ttf-2.0.so.0
+libm.so.6

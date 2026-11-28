@@ -1,0 +1,297 @@
+//! octane-twitch (webOS): native Twitch client: Home, Browse, Search, channel pages, the player and its screens
+//! (behaviour ported from bolli-twitch, look from Stremio Origin), playing ad-free through the local proxy and
+//! the TV's own HLS player. Logs: /tmp/octane-twitch/app.log; status: /tmp/octane-twitch/status.json.
+//! Launch params (JSON, argv[1], under "parameters"): {"channel":"login"} opens that channel's player at once.
+
+mod app;
+mod catalog;
+#[allow(dead_code)]
+mod ffi;
+mod luna;
+mod plane;
+mod watch;
+mod player;
+mod chat;
+mod chatset;
+mod signin;
+mod ui;
+
+use ffi::*;
+use ot_core::{chatlayout, prefs};
+use std::ffi::c_char;
+use std::io::Write;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const APP_ID: &str = "io.github.andreswhr.octane.twitch";
+const DIR: &str = "/tmp/octane-twitch";
+
+static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+fn log(msg: &str) {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let line = format!("{:02}:{:02}:{:02}.{:03} {msg}\n", (t / 3_600_000) % 24, (t / 60_000) % 60, (t / 1000) % 60, t % 1000);
+    eprint!("{line}");
+    if let Some(f) = LOG.lock().unwrap().as_mut() {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+fn main() {
+    let _ = std::fs::create_dir_all(DIR);
+    *LOG.lock().unwrap() = std::fs::File::create(format!("{DIR}/app.log")).ok();
+    std::panic::set_hook(Box::new(|p| log(&format!("PANIC: {p}"))));
+    if let Err(e) = run() {
+        log(&format!("fatal: {e:#}"));
+        std::process::exit(1);
+    }
+}
+
+/// The app's own folder (fonts, the saved sign-in).
+fn app_dir() -> std::path::PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_else(|| ".".into())
+}
+
+fn key_of(ev: &SdlEvent) -> Option<app::Key> {
+    // webOS: scancode at +20 (D-pad 82/81/80/79, OK 40, BACK 482), SDL keysym at +24.
+    let (sc, sym) = (ev.u32_at(20), ev.u32_at(24));
+    Some(match (sc, sym) {
+        (82, _) | (_, 0x4000_0052) => app::Key::Up,
+        (81, _) | (_, 0x4000_0051) => app::Key::Down,
+        (80, _) | (_, 0x4000_0050) => app::Key::Left,
+        (79, _) | (_, 0x4000_004F) => app::Key::Right,
+        (40, _) | (_, 13) | (_, 0x4000_0058) => app::Key::Ok,
+        (482, _) | (461, _) | (_, 27) | (_, 8) => app::Key::Back,
+        _ => return None,
+    })
+}
+
+fn run() -> anyhow::Result<()> {
+    let launch: serde_json::Value = std::env::args().nth(1).and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
+    let params = launch.get("parameters").cloned().unwrap_or(launch.clone());
+    log(&format!("start, params {params}"));
+
+    unsafe {
+        SDL_SetHint(cstr("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK").as_ptr(), cstr("true").as_ptr());
+        SDL_SetHint(cstr("SDL_WEBOS_ACCESS_POLICY_KEYS_EXIT").as_ptr(), cstr("true").as_ptr());
+        anyhow::ensure!(SDL_Init(SDL_INIT_VIDEO) == 0, "SDL_Init: {}", sdl_error());
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    }
+    let win = unsafe { SDL_CreateWindow(cstr("octane-twitch").as_ptr(), 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN) };
+    anyhow::ensure!(!win.is_null(), "SDL_CreateWindow: {}", sdl_error());
+    let ctx = unsafe { SDL_GL_CreateContext(win) };
+    anyhow::ensure!(!ctx.is_null(), "SDL_GL_CreateContext: {}", sdl_error());
+    unsafe { SDL_GL_SetSwapInterval(1) };
+    let window_id = exported_window();
+    log(&format!("exported window: {window_id:?}"));
+
+    let mut gfx = ui::gfx::Gfx::new(1920, 1080)?;
+    let font = app_dir().join("inter.ttf");
+    let mut text = ui::text::Text::new(&font.to_string_lossy())?;
+    let mut images = ui::images::Images::new(4);
+
+    let (lunah, replies) = luna::Luna::open(APP_ID)?;
+    log(&format!("luna registered as {}", lunah.name));
+    let cfg = ot_core::config::Config::default();
+    let mut proxy = None;
+    for port in 8089..8099 {
+        match ot_core::server::Proxy::start(ot_core::twitch::Twitch::new(cfg.clone(), None), port, 1080, std::sync::Arc::new(|m: &str| log(m))) {
+            Ok(p) => {
+                proxy = Some(p);
+                break;
+            }
+            Err(e) => log(&format!("port {port}: {e}")),
+        }
+    }
+    let proxy = proxy.ok_or_else(|| anyhow::anyhow!("no free port for the proxy"))?;
+    let mut player = player::Player::new(lunah, replies, proxy, APP_ID, window_id);
+
+    // The app's writable folder (data/, shipped 0777 in the ipk: the app runs unprivileged), and a saved
+    // sign-in there ({"token","login"}); else a guest.
+    let data = app_dir().join("data");
+    let _ = std::fs::create_dir_all(&data);
+    let saved: Option<serde_json::Value> = std::fs::read_to_string(data.join("token.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
+    let token = saved.as_ref().and_then(|v| v["token"].as_str().map(str::to_string));
+    let mut account = saved.as_ref().and_then(|v| v["login"].as_str().map(str::to_string));
+    if token.is_some() && account.is_none() {
+        account = Some("Profile".into());
+    }
+    log(&format!("signed in: {}", token.is_some()));
+    let catalog = catalog::Catalog::start(token);
+    let mut app = app::App::new(&catalog, &data, account);
+    // Test hooks: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
+    // {"profile":"<login>"} opens a channel's page.
+    player.silent = params["mute"].as_bool().unwrap_or(false);
+    // {"say":"<line>"} posts that line in the chat with the signed-in account: only in builds made with
+    // `--features say-hook`, so no other app can make a release build write in someone's chat.
+    #[cfg(feature = "say-hook")]
+    {
+        app.say = params["say"].as_str().map(str::to_string);
+    }
+    // {"mature":true}: Settings' Mature Content Warning on for this run (not saved), to see the gate.
+    if params["mature"].as_bool() == Some(true) {
+        app.warn_mature();
+    }
+    // {"prefs":{...}}: settings for this run only (prefs.json keys); {"chatsettings":true}: Settings › Live Chat.
+    if params["prefs"].is_object() {
+        app.prefs_for_run(&params["prefs"]);
+    }
+    if params["chatsettings"].as_bool() == Some(true) {
+        app.open_chat_settings();
+    }
+    // Test hook: {"tab":"favorites"} opens that menu item (Home, History, Favorites, Following, Browse, Search).
+    if let Some(tab) = params["tab"].as_str() {
+        app.open_tab(tab, &catalog);
+    }
+    if let Some(c) = params["channel"].as_str() {
+        app.open_channel(c, &mut player, &catalog);
+    }
+    if let Some(c) = params["profile"].as_str() {
+        app.open_page(c, &catalog);
+    }
+    if let Some(c) = params["search"].as_str() {
+        app.open_search(c, &catalog);
+    }
+    if let Some(v) = params["video"].as_str() {
+        app.open_video(v, params["login"].as_str().unwrap_or_default(), params["at"].as_u64().unwrap_or(0), &mut player, &catalog);
+    }
+    if let Some(c) = params["clip"].as_str() {
+        app.open_clip(c, params["login"].as_str().unwrap_or_default(), &mut player, &catalog);
+    }
+
+    // Test hook: {"keys":"right,right,ok,back"} presses those keys one by one (every 2.5 s or "key_ms", from 8 s);
+    // "wait" lets one turn pass.
+    let mut script: std::collections::VecDeque<Option<app::Key>> = params["keys"]
+        .as_str()
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|k| match k.trim() {
+            "up" => Some(Some(app::Key::Up)),
+            "down" => Some(Some(app::Key::Down)),
+            "left" => Some(Some(app::Key::Left)),
+            "right" => Some(Some(app::Key::Right)),
+            "ok" => Some(Some(app::Key::Ok)),
+            "back" => Some(Some(app::Key::Back)),
+            "wait" => Some(None),
+            _ => None,
+        })
+        .collect();
+    let mut next_key = Instant::now() + Duration::from_secs(8);
+    let t0 = Instant::now();
+    let mut last = Instant::now();
+    let mut last_status = Instant::now();
+    let (mut fps_n, mut fps_t, mut fps) = (0u32, Instant::now(), 0.0f32);
+    while !app.quit {
+        let mut ev = SdlEvent([0; 56]);
+        while unsafe { SDL_PollEvent(&mut ev) } != 0 {
+            match ev.kind() {
+                SDL_QUIT => app.quit = true,
+                SDL_KEYDOWN => {
+                    if ev.u32_at(20) == 505 {
+                        app.quit = true; // EXIT
+                    } else if let Some(k) = key_of(&ev) {
+                        app.key(k, &mut player, &catalog);
+                    }
+                }
+                // The Magic Remote's pointer (in the window's pixels: scaled to the 1920x1080 layout).
+                SDL_MOUSEMOTION | SDL_MOUSEBUTTONDOWN => {
+                    let (mut ww, mut wh) = (0, 0);
+                    unsafe { SDL_GetWindowSize(win, &mut ww, &mut wh) };
+                    let (sx, sy) = (1920.0 / ww.max(1) as f32, 1080.0 / wh.max(1) as f32);
+                    let click = ev.kind() == SDL_MOUSEBUTTONDOWN;
+                    if click && ev.0[16] != 1 {
+                        continue; // the left button only
+                    }
+                    let (x, y) = (ev.i32_at(20) as f32 * sx, ev.i32_at(24) as f32 * sy);
+                    app.pointer(x, y, click, &mut player, &catalog);
+                }
+                SDL_MOUSEWHEEL => {
+                    let dy = ev.i32_at(20);
+                    if dy != 0 {
+                        app.wheel(dy < 0, &mut player, &catalog);
+                    }
+                }
+                SDL_TEXTINPUT => app.text(&ev.text()),
+                _ => {}
+            }
+        }
+        if !script.is_empty() && Instant::now() >= next_key {
+            next_key = Instant::now() + Duration::from_millis(params["key_ms"].as_u64().unwrap_or(2500));
+            if let Some(k) = script.pop_front().flatten() {
+                log(&format!("script key {k:?}"));
+                app.key(k, &mut player, &catalog);
+                log(&format!("  -> {}", app.focus_state()));
+            }
+        }
+        while let Ok(m) = catalog.rx.try_recv() {
+            app.on_msg(m);
+        }
+        player.tick();
+        let dt = last.elapsed().as_secs_f32().min(0.1);
+        last = Instant::now();
+        app.tick(&mut player, &catalog, dt);
+        images.pump(3);
+
+        gfx.begin(app.clear());
+        app.draw(&mut gfx, &mut text, &mut images, &player);
+        gfx.end();
+        text.end_frame();
+        unsafe { SDL_GL_SwapWindow(win) };
+
+        fps_n += 1;
+        if fps_t.elapsed() >= Duration::from_secs(1) {
+            fps = fps_n as f32 / fps_t.elapsed().as_secs_f32();
+            fps_n = 0;
+            fps_t = Instant::now();
+        }
+        if last_status.elapsed() >= Duration::from_secs(1) {
+            last_status = Instant::now();
+            let st = serde_json::json!({
+                "t_s": t0.elapsed().as_secs(), "screen": app.screen_name(), "phase": format!("{:?}", player.phase),
+                "channel": player.login, "video": player.video, "first_frame_ms": player.first_frame_ms,
+                "buffering": player.buffering, "in_break": player.in_break(), "ui_fps": fps, "draw_calls": gfx.draw_calls,
+                "rss_kb": rss_kb(), "pos": player.position, "dur": player.duration, "paused": player.paused,
+            });
+            let _ = std::fs::write(format!("{DIR}/status.json"), st.to_string());
+        }
+    }
+    log("quit");
+    player.stop();
+    std::thread::sleep(Duration::from_millis(300));
+    unsafe { SDL_Quit() };
+    Ok(())
+}
+
+/// webOS 5+: the exported window the media pipeline renders into, covering the whole screen.
+fn exported_window() -> Option<String> {
+    type Create = unsafe extern "C" fn(i32) -> *const c_char;
+    type Set = unsafe extern "C" fn(*const c_char, *mut SdlRect, *mut SdlRect) -> u32;
+    unsafe {
+        let me = dlopen(std::ptr::null(), RTLD_NOW);
+        let create: Create = sym(me, "SDL_webOSCreateExportedWindow")?;
+        let set: Option<Set> = sym(me, "SDL_webOSSetExportedWindow");
+        let id = create(0);
+        if id.is_null() {
+            return None;
+        }
+        let id_s = std::ffi::CStr::from_ptr(id).to_string_lossy().into_owned();
+        if let Some(set) = set {
+            let mut src = SdlRect { x: 0, y: 0, w: 1920, h: 1080 };
+            let mut dst = SdlRect { x: 0, y: 0, w: 1920, h: 1080 };
+            set(id, &mut src, &mut dst);
+        }
+        if let Some(set) = set {
+            plane::init(&id_s, set);
+        }
+        Some(id_s).filter(|s| !s.is_empty())
+    }
+}
+
+fn rss_kb() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse().ok()))
+        .unwrap_or(0)
+}

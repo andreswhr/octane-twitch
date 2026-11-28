@@ -1,0 +1,15 @@
+{
+  "user": {
+    "id": "90000023",
+    "login": "channel_e",
+    "channel": {
+      "id": "90000023",
+      "self": {
+        "communityPoints": {
+          "balance": 12345,
+          "availableClaim": null
+        }
+      }
+    }
+  }
+}
