@@ -96,6 +96,21 @@ impl App {
             }
             self.draw_ov_menus(g, t, player, vr, H - 140.0);
         }
+        // The offer to skip a muted stretch (overlay hidden: OK takes it), bottom right of the picture.
+        if self.skip_muted_to().is_some() && self.compose.is_none() {
+            let label = "Skip Muted Part";
+            let hint = "OK";
+            let lw = t.measure(label, 26, Weight::Bold);
+            let hw = t.measure(hint, 20, Weight::Bold) + 24.0;
+            let (bw, bh) = (lw + hw + 64.0, 62.0);
+            let (bx, by) = (vr - 56.0 - bw, vy + vh - 56.0 - bh);
+            glass::lglass_accent(g, bx, by, bw, bh, bh / 2.0, 0.96, &acc);
+            t.draw(g, label, bx + 28.0, by + 15.0, 26, Weight::Bold, acc.fg);
+            let hx = bx + 28.0 + lw + 16.0;
+            g.rrect(hx, by + 16.0, hw, 30.0, 8.0, rgba(0, 0, 0, 70));
+            t.draw_centered(g, hint, hx + hw / 2.0, by + 19.0, 20, Weight::Bold, acc.fg);
+            self.hit(bx, by, bw, bh, Hit::SkipMuted);
+        }
         if player.in_break() {
             glass::lglass_accent(g, vr - 250.0, H - 94.0, 194.0, 46.0, 23.0, 0.92, &acc);
             t.draw_centered(g, "Ad-free", vr - 250.0 + 97.0, H - 83.0, 22, Weight::Bold, acc.fg);

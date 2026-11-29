@@ -49,8 +49,10 @@ impl App {
             rows.push(catalog::feed_row(&s, now));
         }
         let page = self.latest.latest();
-        if !page.videos.is_empty() {
-            rows.push(Row { title: "Latest Broadcasts".into(), cards: page.videos.iter().map(catalog::video_card).collect() });
+        // Latest Broadcasts: a grid of four a row (bolli favorites.ts), its rows under the first untitled.
+        for (i, chunk) in page.videos.chunks(GRID_PER).enumerate() {
+            let title = if i == 0 { LATEST_TITLE.to_string() } else { format!("{GRID_MARK}{i}") };
+            rows.push(Row { title, cards: chunk.iter().map(catalog::video_card).collect() });
         }
         self.fav_rows.keep(rows);
         if !self.fav_touched {
@@ -73,7 +75,8 @@ impl App {
     /// Near the end of Latest Broadcasts: the next page of past broadcasts, one ask at a time (bolli favorites.ts
     /// askMore, NEAR_ROWS).
     pub(super) fn latest_more(&mut self, catalog: &Catalog) {
-        let near = self.fav_rows.rows.get(self.fav_rows.row).is_some_and(|r| r.title == "Latest Broadcasts" && self.fav_rows.col[self.fav_rows.row] + 4 >= r.cards.len());
+        // (within NEAR_ROWS, 2, of the grid's last row)
+        let near = self.fav_rows.rows.get(self.fav_rows.row).is_some_and(|r| is_grid(&r.title)) && self.fav_rows.row + 2 + 1 >= self.fav_rows.rows.len();
         if near && !self.latest_asking && self.latest.has_more() {
             let due = self.latest.next_due(favcore::LATEST_CHANNELS);
             if !due.is_empty() {

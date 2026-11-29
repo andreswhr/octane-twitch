@@ -227,55 +227,14 @@ fn parts_of(segs: &[Segment], own: Option<&HashSet<String>>) -> Vec<Part> {
     out
 }
 
-fn is_emoji(c: char) -> bool {
-    let u = c as u32;
-    (0x1F000..=0x1FAFF).contains(&u) || (0x2600..=0x27BF).contains(&u) || (0x2300..=0x23FF).contains(&u) || (0x2B00..=0x2BFF).contains(&u)
-}
-
-/// Emoji as Twemoji pictures (CC-BY 4.0, by URL like the emotes: nothing in the ipk), the way twemoji names them:
-/// the code points of the sequence in hex, U+FE0F left out unless the sequence has a joiner.
+/// Emoji as Twemoji pictures (ui/emoji.rs); text around them kept unless only spaces.
 fn with_emoji(t: &str, out: &mut Vec<Part>) {
-    const ZWJ: char = '\u{200D}';
-    const VS16: char = '\u{FE0F}';
-    let cs: Vec<char> = t.chars().collect();
-    let mut text = String::new();
-    let mut i = 0;
-    while i < cs.len() {
-        if !is_emoji(cs[i]) {
-            text.push(cs[i]);
-            i += 1;
-            continue;
+    for p in crate::ui::emoji::split(t) {
+        match p {
+            crate::ui::emoji::Piece::Text(x) if !x.trim().is_empty() => out.push(Part::Text(x)),
+            crate::ui::emoji::Piece::Text(_) => {}
+            crate::ui::emoji::Piece::Emoji(u) => out.push(Part::Emoji(u)),
         }
-        let mut seq = vec![cs[i]];
-        let regional = (0x1F1E6..=0x1F1FF).contains(&(cs[i] as u32));
-        i += 1;
-        if regional && i < cs.len() && (0x1F1E6..=0x1F1FF).contains(&(cs[i] as u32)) {
-            seq.push(cs[i]);
-            i += 1;
-        }
-        while i < cs.len() {
-            let u = cs[i] as u32;
-            if cs[i] == VS16 || (0x1F3FB..=0x1F3FF).contains(&u) || u == 0x20E3 {
-                seq.push(cs[i]);
-                i += 1;
-            } else if cs[i] == ZWJ && i + 1 < cs.len() && is_emoji(cs[i + 1]) {
-                seq.push(cs[i]);
-                seq.push(cs[i + 1]);
-                i += 2;
-            } else {
-                break;
-            }
-        }
-        let zwj = seq.contains(&ZWJ);
-        let hex: Vec<String> = seq.iter().filter(|c| zwj || **c != VS16).map(|c| format!("{:x}", *c as u32)).collect();
-        if !text.trim().is_empty() {
-            out.push(Part::Text(std::mem::take(&mut text)));
-        }
-        text.clear();
-        out.push(Part::Emoji(format!("https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/{}.png", hex.join("-"))));
-    }
-    if !text.trim().is_empty() {
-        out.push(Part::Text(text));
     }
 }
 

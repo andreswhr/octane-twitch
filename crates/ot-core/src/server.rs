@@ -34,6 +34,8 @@ pub struct State {
     /// The playing session's qualities (name, height) and the one playing.
     pub qualities: Vec<(String, u32)>,
     pub quality: String,
+    /// The signed-in account's token, used only for a subscribers-only stream (live.rs resolve).
+    auth: Option<String>,
 }
 
 #[derive(Clone)]
@@ -62,6 +64,7 @@ impl Proxy {
             max_height,
             qualities: Vec::new(),
             quality: String::new(),
+            auth: None,
         }));
         let st = state.clone();
         let lg = log.clone();
@@ -93,6 +96,11 @@ impl Proxy {
     }
 
     /// Stop serving (leaving the player): no session, empty playlist.
+    /// The account (None: signed out): a subscribers-only stream is asked again with it.
+    pub fn set_auth(&self, token: Option<String>) {
+        self.state.lock().unwrap().auth = token;
+    }
+
     pub fn stop(&self) {
         let mut g = self.state.lock().unwrap();
         g.want = None;
@@ -151,8 +159,9 @@ fn is_offline(e: &anyhow::Error) -> bool {
     m.contains("Can not find channel") || m.contains("offline or no token")
 }
 
-fn refresher(tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
+fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
     loop {
+        tw.auth = st.lock().unwrap().auth.clone();
         let want = st.lock().unwrap().want.take();
         if let Some(login) = want {
             let max_height = st.lock().unwrap().max_height;

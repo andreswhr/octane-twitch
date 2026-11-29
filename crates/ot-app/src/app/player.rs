@@ -32,6 +32,7 @@ impl App {
                 self.seek_at = Some(Instant::now());
                 self.show_overlay();
             }
+            Key::Ok if !shown && self.seek.pending.is_none() && self.skip_muted_to().is_some() => self.skip_muted(player),
             Key::Ok => {
                 if let Some(to) = self.seek.commit() {
                     player.seek(to);
@@ -53,6 +54,21 @@ impl App {
             Key::Back if shown && !player.paused => self.overlay_until = Instant::now(),
             Key::Back => self.leave_player(player),
             _ => self.show_overlay(),
+        }
+    }
+
+    /// Where the muted stretch on offer ends, while its offer shows (not Twitch's or bolli's: Octane's own).
+    pub(super) fn skip_muted_to(&self) -> Option<f64> {
+        self.skip_muted.filter(|(_, until)| Instant::now() < *until).map(|(to, _)| to)
+    }
+
+    /// Goes to where the muted stretch on offer ends (its neighbours are joined: `hls::muted_ranges`); one that
+    /// runs to the end of the video goes to its end, where Watch Again? asks.
+    pub(super) fn skip_muted(&mut self, player: &mut Player) {
+        if let Some(to) = self.skip_muted_to() {
+            let end = if player.duration > 0.0 { (player.duration - 0.5).max(0.0) } else { to };
+            player.seek(to.min(end));
+            self.skip_muted = None;
         }
     }
 
@@ -109,7 +125,7 @@ impl App {
                 self.play_live(&card.id, player, catalog);
                 self.playing = Some(card);
                 self.screen = Screen::Player;
-                self.show_overlay();
+                self.start_overlay();
             }
             Kind::Category => {
                 self.cat_back = self.screen;
@@ -144,12 +160,13 @@ impl App {
         self.seek = SeekTrack::new(card.length as f64);
         self.muted.clear();
         self.in_muted = false;
+        self.skip_muted = None;
         self.seek_at = None;
         self.play_ready = None;
         self.kept_at = Instant::now();
         self.playing = Some(card);
         self.screen = Screen::Player;
-        self.show_overlay();
+        self.start_overlay();
     }
 
     /// Where the viewer is in a past broadcast, kept on the TV (bolli resume.ts).
@@ -583,7 +600,9 @@ impl App {
             unsafe { crate::ffi::SDL_StopTextInput() };
         }
         self.keep_position(player);
-        player.stop();
+        if !self.give_back_preview(player) {
+            player.stop();
+        }
         self.screen = self.back_to;
         self.playing = None;
         self.orbs.push(OrbPush::Back, 1.0);

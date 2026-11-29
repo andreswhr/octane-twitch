@@ -3,6 +3,7 @@
 //! and async image loader.
 
 pub mod gfx;
+pub mod emoji;
 pub mod glass;
 pub mod images;
 pub mod orbs;

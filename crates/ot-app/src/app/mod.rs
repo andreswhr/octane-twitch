@@ -31,7 +31,9 @@ mod draw_player;
 mod draw_screens;
 mod hooks;
 mod library;
+mod pager;
 mod player;
+mod preview;
 mod search;
 mod settings;
 mod tick;
@@ -131,9 +133,12 @@ enum Screen {
 enum Set {
     Profile,
     StartPage,
+    Accent,
     Mature,
     Quality,
     AdsNotice,
+    StartDim,
+    KeepPreview,
     Chat,
     WatchHistory,
     ClearHistory,
@@ -143,14 +148,17 @@ enum Set {
     Points,
     Version,
 }
-const SETTINGS: [Set; 13] = [
+const SETTINGS: [Set; 16] = [
     Set::Profile,
     Set::StartPage,
+    Set::Accent,
     Set::WatchHistory,
     Set::ClearHistory,
     Set::Mature,
     Set::Quality,
     Set::AdsNotice,
+    Set::StartDim,
+    Set::KeepPreview,
     Set::Chat,
     Set::LiveRow,
     Set::AllRow,
@@ -249,6 +257,10 @@ enum Hit {
     Setting(usize),
     /// The player's avatar.
     PlAvatar,
+    /// Try Again under a list that could not be had.
+    Retry,
+    /// The offer to skip a past broadcast's muted stretch.
+    SkipMuted,
     Back,
 }
 
@@ -297,6 +309,17 @@ enum ChBtn {
 struct Toast {
     text: String,
     until: Instant,
+}
+
+/// Favorites' Latest Broadcasts as a grid (bolli favorites.ts: four past broadcasts a row): its first row's title, and
+/// the mark that starts the title of each row under it (not drawn).
+const LATEST_TITLE: &str = "Latest Broadcasts";
+const GRID_MARK: char = '\u{1}';
+const GRID_PER: usize = 4;
+
+/// A row of a grid (its column carries up and down, it never scrolls sideways).
+fn is_grid(title: &str) -> bool {
+    title == LATEST_TITLE || title.starts_with(GRID_MARK)
 }
 
 /// Rows with smooth vertical & horizontal scrolling (Home, Search's results).
@@ -348,7 +371,7 @@ impl Rows {
         self.scroll += (self.row as f32 * ROW_STEP - self.scroll) * k;
         for (ri, r) in self.rows.iter().enumerate() {
             let (w, _) = r.cards.first().map(App::card_size).unwrap_or((STREAM_W, STREAM_H));
-            let target = self.col[ri].saturating_sub(1) as f32 * (w + GAP);
+            let target = if is_grid(&r.title) { 0.0 } else { self.col[ri].saturating_sub(1) as f32 * (w + GAP) };
             self.col_scroll[ri] += (target - self.col_scroll[ri]) * k;
         }
     }
@@ -360,8 +383,17 @@ impl Rows {
         }
         match k {
             Key::Up if self.row == 0 => return false,
-            Key::Up => self.row -= 1,
-            Key::Down if self.row + 1 < self.rows.len() => self.row += 1,
+            Key::Up | Key::Down => {
+                let to = if k == Key::Up { self.row - 1 } else { self.row + 1 };
+                if to >= self.rows.len() {
+                    return true;
+                }
+                // In a grid the column goes along (the last tile of a shorter row).
+                if is_grid(&self.rows[self.row].title) && is_grid(&self.rows[to].title) {
+                    self.col[to] = self.col[self.row].min(self.rows[to].cards.len().saturating_sub(1));
+                }
+                self.row = to;
+            }
             Key::Left => self.col[self.row] = self.col[self.row].saturating_sub(1),
             Key::Right if self.col[self.row] + 1 < self.rows[self.row].cards.len() => self.col[self.row] += 1,
             _ => {}
@@ -529,6 +561,18 @@ pub struct App {
     /// The past broadcast's muted stretches (red on its track) and whether the position is in one.
     muted: Vec<(f64, f64)>,
     in_muted: bool,
+    /// The offer to skip the muted stretch the position entered: where it ends, and until when it shows.
+    skip_muted: Option<(f64, Instant)>,
+    /// Start Dim: the overlay shows again for its moment once the picture moves.
+    dim_pending: bool,
+    /// What plays in the channel page's box (preview.rs).
+    preview: Option<preview::Preview>,
+    /// The screen's list that could not be had (pager.rs): which, and whether Twitch refused it.
+    list_fail: Option<(catalog::ListKey, bool)>,
+    retry_due: Option<Instant>,
+    retry_ms: u64,
+    /// The account changed (signed in / out): main hands it to the proxy.
+    pub proxy_auth: Option<Option<String>>,
     qmenu: Option<usize>,
     qpick: Option<u32>,
     pub quit: bool,
@@ -652,6 +696,13 @@ impl App {
             started: false,
             muted: Vec::new(),
             in_muted: false,
+            skip_muted: None,
+            dim_pending: false,
+            preview: None,
+            list_fail: None,
+            retry_due: None,
+            retry_ms: pager::RETRY_FIRST_MS,
+            proxy_auth: None,
             qmenu: None,
             qpick: None,
             chat_on: Prefs::load(data_dir).chat_shown,
@@ -702,6 +753,9 @@ impl App {
     }
 
     pub fn on_msg(&mut self, m: Msg) {
+        if matches!(m, Msg::Home(..) | Msg::Browse(..) | Msg::Following(..) | Msg::Category(..) | Msg::Channel(..) | Msg::ChannelRows(..) | Msg::Search(..)) {
+            self.list_answered();
+        }
         match m {
             Msg::Home(rows) => {
                 self.home.set(rows);
@@ -738,6 +792,9 @@ impl App {
                 self.loading = false;
             }
             Msg::Play(id, url, hls) => {
+                if let Some(p) = self.preview.as_mut().filter(|p| !p.live && !p.started && p.key == id) {
+                    p.ready = Some((url.clone(), hls));
+                }
                 if self.playing.as_ref().is_some_and(|c| c.id == id) {
                     self.play_ready = Some((id, url, hls));
                 }
@@ -745,6 +802,10 @@ impl App {
             Msg::Gate(id, g) => self.gate_answer = Some((id, g)),
             Msg::Failed(id, f) => self.failed = Some((id, f)),
             Msg::Muted(id, ranges) => {
+                crate::log(&format!("player: {} muted stretches", ranges.len()));
+                if let Some(p) = self.preview.as_mut().filter(|p| !p.live && p.key == id) {
+                    p.muted = ranges.clone();
+                }
                 if self.playing.as_ref().is_some_and(|c| c.id == id) {
                     self.muted = ranges;
                 }
@@ -765,6 +826,9 @@ impl App {
                 self.toast(&if on { format!("You are now following {login}") } else { format!("You unfollowed {login}") });
             }
             Msg::Variants(id, vs) => {
+                if let Some(p) = self.preview.as_mut().filter(|p| !p.live && p.key == id) {
+                    p.variants = vs.clone();
+                }
                 if self.playing.as_ref().is_some_and(|c| c.id == id) {
                     self.vod_q = vs;
                 }
@@ -804,6 +868,19 @@ impl App {
                 self.rebuild_favorites();
                 self.rebuild_history();
             }
+            Msg::FavoritesMore(states) => {
+                crate::log(&format!("favorites: {} more came", states.len()));
+                let channels: Vec<favcore::Favorite> = states.iter().map(|st| st.channel.clone()).collect();
+                for st in states {
+                    self.fav_states.insert(st.channel.id.clone(), st);
+                }
+                if self.favs.note(&channels) {
+                    let _ = self.favs.save(&self.data_dir);
+                }
+                self.latest.seed(self.favs.items(), &self.fav_states);
+                self.rebuild_favorites();
+                self.rebuild_history();
+            }
             Msg::Latest(due, pages) => {
                 self.latest_asking = false;
                 crate::log(&format!("favorites: {} pages of past broadcasts came", pages.len()));
@@ -834,6 +911,7 @@ impl App {
                 }
             }
             Msg::Category(..) | Msg::Search(..) | Msg::Suggest(..) | Msg::Channel(..) | Msg::ChannelRows(..) => {}
+            Msg::ListFailed(key, refused) => self.list_failed(key, refused),
             Msg::Error(e) => {
                 crate::log(&format!("catalog: {e}"));
                 self.error = Some(e);
@@ -876,7 +954,7 @@ impl App {
                     if c.kind == Kind::Stream {
                         self.play_live(&c.id, player, catalog);
                         self.screen = Screen::Player;
-                        self.show_overlay();
+                        self.start_overlay();
                     } else {
                         if a == Act::Again {
                             c.position = None;
@@ -910,7 +988,7 @@ impl App {
                 }
                 player.hold = false;
                 self.screen = Screen::Player;
-                self.show_overlay();
+                self.start_overlay();
             }
             Act::SignIn => {
                 player.stop();
@@ -997,6 +1075,14 @@ impl App {
     pub fn pointer(&mut self, x: f32, y: f32, click: bool, player: &mut Player, catalog: &Catalog) {
         self.pointer_on = true;
         let hit = self.hits.borrow().iter().rev().find(|h| x >= h.0 && x < h.0 + h.2 && y >= h.1 && y < h.1 + h.3).map(|h| h.4);
+        // Chat Settings: its rows (a click is OK on one: the next value, Move and resize starts).
+        if self.screen == Screen::ChatSettings {
+            let on = self.chatset.as_mut().is_some_and(|cs| cs.point(x, y));
+            if on && click {
+                self.key(Key::Ok, player, catalog);
+            }
+            return;
+        }
         if self.screen == Screen::Player {
             let shown = Instant::now() < self.overlay_until;
             self.show_overlay();
@@ -1024,6 +1110,10 @@ impl App {
                     }
                 }
                 Some(Hit::Back) if click && shown => self.leave_player(player),
+                Some(Hit::SkipMuted) if click && !shown => {
+                    self.skip_muted(player);
+                    self.overlay_until = Instant::now();
+                }
                 _ if click && self.qmenu.is_some() => self.qmenu = None,
                 _ if click && shown && player.is_vod() => self.key(Key::Ok, player, catalog),
                 _ => {}
@@ -1088,7 +1178,8 @@ impl App {
                 self.in_menu = false;
                 self.set_focus = i;
             }
-            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar => {}
+            Hit::Retry => self.in_menu = false,
+            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted => {}
         }
         if click {
             self.key(if h == Hit::Back { Key::Back } else { Key::Ok }, player, catalog);
@@ -1116,6 +1207,9 @@ impl App {
         };
         self.orbs.push(orb_k, 0.55);
 
+        if !self.in_menu && self.failed_key(k, catalog) {
+            return;
+        }
         if self.in_menu && matches!(self.screen, Screen::Home | Screen::Favorites | Screen::History | Screen::Following | Screen::Browse | Screen::Search | Screen::Profile | Screen::Settings) {
             match k {
                 Key::Left => self.menu = self.menu.saturating_sub(1),
@@ -1241,13 +1335,16 @@ impl App {
                         }
                         ChBtn::Favorite => self.toggle_favorite(),
                         ChBtn::Watch => {
-                            if let Some(s) = self.channel.as_ref().and_then(|c| c.live.clone()) {
+                            if self.take_preview(player, catalog) {
+                                // (the box's playback goes on full screen)
+                            } else if let Some(s) = self.channel.as_ref().and_then(|c| c.live.clone()) {
                                 let card = catalog::stream_card(&s);
                                 self.back_to = Screen::Channel;
+                                self.preview = None;
                                 self.play_live(&card.id, player, catalog);
                                 self.playing = Some(card);
                                 self.screen = Screen::Player;
-                                self.show_overlay();
+                                self.start_overlay();
                             } else if let Some(c) = self.ch_latest.clone() {
                                 self.back_to = Screen::Channel;
                                 self.play_card(c, player, catalog);
@@ -1307,6 +1404,17 @@ impl App {
         self.overlay_until = Instant::now() + Duration::from_secs(5);
     }
 
+    /// A player's start (bolli start-dim.ts): its overlay for a moment, or a clear picture with Start Dim off.
+    fn start_overlay(&mut self) {
+        if self.prefs.start_dim {
+            self.show_overlay();
+            // (and again from the first frame: loading must not use up the moment)
+            self.dim_pending = true;
+        } else {
+            self.overlay_until = Instant::now();
+        }
+    }
+
     /// Home, Favorites, History and Following: OK opens the focused card, Back goes up to the menu and so does an
     /// arrow off the rows (Favorites and History: any arrow while they are empty).
     fn rows_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
@@ -1362,7 +1470,7 @@ impl App {
             Screen::Category => self.draw_category(g, t, img),
             Screen::Player => self.draw_player(g, t, img, player),
             Screen::Ended => self.draw_ended(g, t, img),
-            Screen::Channel => self.draw_channel(g, t, img),
+            Screen::Channel => self.draw_channel(g, t, img, self.preview_moving(player)),
             Screen::Following => self.draw_following(g, t, img),
             Screen::Favorites => self.draw_favorites(g, t, img),
             Screen::Options => self.draw_options(g, t),
@@ -1381,17 +1489,22 @@ impl App {
         }
         if let Some(to) = &self.toast {
             if Instant::now() < to.until {
-                let text = t.fit(&to.text, 25, Weight::Bold, 1200.0);
-                let w = t.measure(&text, 25, Weight::Bold) + 64.0;
                 let right = if self.chat.is_some() && self.screen == Screen::Player { self.video_rect().x + self.video_rect().w } else { W };
-                let (tx, ty, th) = (right - w - 56.0, 114.0, 58.0);
+                // A long notice (Twitch's muted-audio one) goes on two lines rather than losing its end.
+                let max_w = (right - 112.0 - 64.0).min(1200.0);
+                let lines = if t.measure(&to.text, 25, Weight::Bold) > max_w { t.wrap(&to.text, 25, Weight::Bold, max_w.min(980.0), 2) } else { vec![to.text.clone()] };
+                let w = lines.iter().map(|l| t.measure(l, 25, Weight::Bold)).fold(0.0, f32::max) + 64.0;
+                let th = 58.0 + 34.0 * (lines.len() as f32 - 1.0);
+                let (tx, ty) = (right - w - 56.0, 114.0);
                 let acc = self.accent.cur;
                 if self.screen == Screen::Player {
-                    glass::lglass_shell(g, tx, ty, w, th, th / 2.0, rgba(22, 20, 34, 210), 1.0, &acc, 0.2);
+                    glass::lglass_shell(g, tx, ty, w, th, 29.0, rgba(22, 20, 34, 210), 1.0, &acc, 0.2);
                 } else {
-                    glass::lglass_liquid(g, self.glass_bg.tex_id(), tx, ty, w, th, th / 2.0, 1.05, 0.25, 3, self.time_s, &acc);
+                    glass::lglass_liquid(g, self.glass_bg.tex_id(), tx, ty, w, th, 29.0, 1.05, 0.25, 3, self.time_s, &acc);
                 }
-                t.draw(g, &text, tx + 32.0, ty + 14.0, 25, Weight::Bold, TEXT);
+                for (i, l) in lines.iter().enumerate() {
+                    t.draw(g, l, tx + 32.0, ty + 14.0 + 34.0 * i as f32, 25, Weight::Bold, TEXT);
+                }
             }
         }
     }

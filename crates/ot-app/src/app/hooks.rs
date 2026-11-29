@@ -34,6 +34,9 @@ impl App {
     pub fn open_tab(&mut self, name: &str, catalog: &Catalog) {
         if let Some(i) = self.menu_items().iter().position(|m| m.eq_ignore_ascii_case(name)) {
             self.go(i, catalog);
+        } else if name.eq_ignore_ascii_case("settings") {
+            // (the account item, after the tabs, opens Settings)
+            self.go(self.menu_items().len(), catalog);
         }
     }
 
@@ -63,7 +66,7 @@ impl App {
         self.play_live(login, player, catalog);
         self.playing = Some(card);
         self.screen = Screen::Player;
-        self.show_overlay();
+        self.start_overlay();
     }
 
     /// Search results from a launch parameter (not kept in the recent searches).

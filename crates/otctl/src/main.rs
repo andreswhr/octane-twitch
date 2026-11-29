@@ -102,6 +102,20 @@ fn main() -> Result<()> {
                 p.media.ad_daterange,
                 p.muted_segments
             );
+            // The muted stretches, joined (as the app reads them: hls::muted_ranges).
+            let (mut t, mut runs): (f64, Vec<(f64, f64)>) = (0.0, Vec::new());
+            for sg in &p.media.segments {
+                if sg.uri.contains("-muted.") {
+                    match runs.last_mut() {
+                        Some(r) if (r.1 - t).abs() < 1e-6 => r.1 = t + sg.duration,
+                        _ => runs.push((t, t + sg.duration)),
+                    }
+                }
+                t += sg.duration;
+            }
+            for (a, b) in runs {
+                println!("muted {a:.0}s..{b:.0}s ({:.0}s)", b - a);
+            }
         }
         Some("clip") => {
             let slug = args.get(1).context("clip <slug>")?;

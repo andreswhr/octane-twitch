@@ -86,6 +86,64 @@ pub enum Msg {
     /// A video or clip that cannot play, and why (bolli session.ts `classify`).
     Failed(String, ot_core::gate::Failure),
     Error(String),
+    /// A screen's list could not be had (bolli pager.ts): refused (Twitch answered no) or not (no answer: the
+    /// network, Twitch's servers), which is asked again later.
+    ListFailed(ListKey, bool),
+    /// Favorites past the first batch (bolli favorites-feed.ts: asked after it, a batch at a time).
+    FavoritesMore(Vec<ot_core::favorites::FavoriteState>),
+}
+
+/// A screen's list, as asked of the worker (bolli pager.ts: one rule for every screen).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ListKey {
+    Home,
+    Browse,
+    Following,
+    Category(String),
+    Channel(String),
+    Search(String),
+}
+
+impl ListKey {
+    fn of(a: &Ask) -> Option<ListKey> {
+        Some(match a {
+            Ask::Home => ListKey::Home,
+            Ask::Browse => ListKey::Browse,
+            Ask::Following => ListKey::Following,
+            Ask::Category(n) => ListKey::Category(n.clone()),
+            Ask::Channel(l) | Ask::ChannelRows(l) => ListKey::Channel(l.clone()),
+            Ask::Search(t) => ListKey::Search(t.clone()),
+            _ => return None,
+        })
+    }
+
+    /// What asks it again.
+    pub fn asks(&self) -> Vec<Ask> {
+        match self {
+            ListKey::Home => vec![Ask::Home],
+            ListKey::Browse => vec![Ask::Browse],
+            ListKey::Following => vec![Ask::Following],
+            ListKey::Category(n) => vec![Ask::Category(n.clone())],
+            ListKey::Channel(l) => vec![Ask::Channel(l.clone()), Ask::ChannelRows(l.clone())],
+            ListKey::Search(t) => vec![Ask::Search(t.clone())],
+        }
+    }
+}
+
+/// Test hooks (launch parameters `fail_lists`, `fail_refused`): the next lists asked fail, as no answer or as
+/// Twitch refusing.
+pub static FAIL_LISTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static FAIL_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn test_fail() -> Option<anyhow::Error> {
+    use std::sync::atomic::Ordering::Relaxed;
+    FAIL_LISTS.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)).ok()?;
+    Some(anyhow::anyhow!(if FAIL_REFUSED.load(Relaxed) { "gql: no data (test hook)" } else { "test hook: no answer" }))
+}
+
+/// Twitch answered and said no (an HTTP 4xx or a GQL answer without data), as opposed to no answer at all.
+fn refused(e: &str) -> bool {
+    e.contains("gql HTTP 4") || e.contains("gql: no data")
 }
 
 pub enum Ask {
@@ -251,6 +309,7 @@ impl Catalog {
                 let mut tw = Twitch::new(Default::default(), None);
                 tw.auth = token;
                 for ask in ask_rx {
+                    let list = ListKey::of(&ask);
                     let r = match ask {
                         Ask::SetToken(t) => {
                             tw.auth = t;
@@ -314,7 +373,23 @@ impl Catalog {
                             let ids: Vec<String> = list.iter().take(ot_core::favorites::BATCH).map(|f| f.id.clone()).collect();
                             let per = ot_core::favorites::videos_per_channel(list.len());
                             let r = ot_core::favorites::fetch_batch(&tw, &ids, per).map_err(|e| crate::log(&format!("catalog: favorites: {e:#}"))).ok();
-                            Ok(Msg::Favorites(r))
+                            let first_ok = r.is_some();
+                            let _ = msg_tx.send(Msg::Favorites(r));
+                            // The rest in batches of BATCH, a pause between them (bolli favorites-feed.ts PAUSE_MS).
+                            for chunk in list.chunks(ot_core::favorites::BATCH).skip(1).take_while(|_| first_ok) {
+                                std::thread::sleep(std::time::Duration::from_millis(ot_core::favorites::PAUSE_MS));
+                                let ids: Vec<String> = chunk.iter().map(|f| f.id.clone()).collect();
+                                match ot_core::favorites::fetch_batch(&tw, &ids, per) {
+                                    Ok(v) => {
+                                        let _ = msg_tx.send(Msg::FavoritesMore(v));
+                                    }
+                                    Err(e) => {
+                                        crate::log(&format!("catalog: favorites (more): {e:#}"));
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
                         }
                         Ask::Latest(due) => match ot_core::favorites::fetch_latest_pages(&tw, &due) {
                             Ok(pages) => Ok(Msg::Latest(due, pages)),
@@ -365,7 +440,20 @@ impl Catalog {
                         }),
                         Ask::Category(name) => ot_core::browse::category_streams(&tw, &name, 24).map(|v| Msg::Category(name, v.iter().map(stream_card).collect())),
                     };
-                    let _ = msg_tx.send(r.unwrap_or_else(|e| Msg::Error(format!("{e:#}"))));
+                    let r = match list.as_ref().and_then(|_| test_fail()) {
+                        Some(e) => Err(e),
+                        None => r,
+                    };
+                    let _ = msg_tx.send(r.unwrap_or_else(|e| {
+                        let e = format!("{e:#}");
+                        match list {
+                            Some(l) => {
+                                crate::log(&format!("catalog: {l:?} failed: {e}"));
+                                Msg::ListFailed(l, refused(&e))
+                            }
+                            None => Msg::Error(e),
+                        }
+                    }));
                 }
             })
             .unwrap();

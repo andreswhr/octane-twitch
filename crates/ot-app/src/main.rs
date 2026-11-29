@@ -107,6 +107,7 @@ fn run() -> anyhow::Result<()> {
     }
     let proxy = proxy.ok_or_else(|| anyhow::anyhow!("no free port for the proxy"))?;
     let mut player = player::Player::new(lunah, replies, proxy, APP_ID, window_id);
+    player.keep_screensaver_away();
 
     // The app's writable folder (data/, shipped 0777 in the ipk: the app runs unprivileged), and a saved
     // sign-in there ({"token","login"}); else a guest.
@@ -119,6 +120,11 @@ fn run() -> anyhow::Result<()> {
         account = Some("Profile".into());
     }
     log(&format!("signed in: {}", token.is_some()));
+    // {"fail_lists":N}: the first N lists asked fail as no answer ({"fail_refused":true}: as Twitch refusing).
+    catalog::FAIL_LISTS.store(params["fail_lists"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
+    catalog::FAIL_REFUSED.store(params["fail_refused"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+    // (the proxy asks a subscribers-only stream again with the account)
+    player.proxy.set_auth(token.clone());
     let catalog = catalog::Catalog::start(token);
     let mut app = app::App::new(&catalog, &data, account);
     // Test hooks: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
@@ -141,7 +147,7 @@ fn run() -> anyhow::Result<()> {
     if params["chatsettings"].as_bool() == Some(true) {
         app.open_chat_settings();
     }
-    // Test hook: {"tab":"favorites"} opens that menu item (Home, History, Favorites, Following, Browse, Search).
+    // Test hook: {"tab":"favorites"} opens that menu item (Home, History, Favorites, Following, Browse, Search, Settings).
     if let Some(tab) = params["tab"].as_str() {
         app.open_tab(tab, &catalog);
     }
@@ -231,6 +237,9 @@ fn run() -> anyhow::Result<()> {
         player.tick();
         let dt = last.elapsed().as_secs_f32().min(0.1);
         last = Instant::now();
+        if let Some(t) = app.proxy_auth.take() {
+            player.proxy.set_auth(t);
+        }
         app.tick(&mut player, &catalog, dt);
         images.pump(3);
 

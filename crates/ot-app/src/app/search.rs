@@ -161,7 +161,7 @@ impl App {
             t.draw(g, "Showing results for:", LEFT, 144.0, 25, Weight::Regular, MUTED);
             t.draw(g, &format!("\u{201C}{}\u{201D}", self.results_for), LEFT + lw + 14.0, 140.0, 29, Weight::Bold, self.accent.cur.acc2);
             if self.results.rows.is_empty() {
-                let msg = if self.searching { "Searching…" } else { "No results" };
+                let msg = if self.searching { "Searching…" } else if self.failed_shown() { "Something went wrong" } else { "No results" };
                 t.draw_centered(g, msg, W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
                 self.draw_rows(g, t, img, &self.results, !self.in_menu, 558.0, 466.0);

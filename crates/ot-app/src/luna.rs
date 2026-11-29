@@ -37,6 +37,15 @@ extern "C" fn on_reply(_sh: *mut c_void, msg: *mut c_void, ctx: *mut c_void) -> 
     true
 }
 
+/// The helper library's contexts and their tags: its callback may be handed the context or our `ud`.
+static HELPER_TAGS: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
+
+extern "C" fn on_helper_reply(sh: *mut c_void, msg: *mut c_void, ctx: *mut c_void) -> bool {
+    let c = ctx as usize;
+    let tag = HELPER_TAGS.lock().unwrap().iter().find(|(a, _)| *a == c).map(|(_, t)| *t).unwrap_or(c as u64);
+    on_reply(sh, msg, tag as usize as *mut c_void)
+}
+
 fn err_buf() -> Box<[u8; 256]> {
     let mut b = Box::new([0u8; 256]);
     if let Some(init) = SYMS.get().and_then(|s| s.err_init) {
@@ -106,6 +115,33 @@ impl Luna {
             std::thread::Builder::new().name("ot-luna".into()).spawn(move || loop_run(lp_addr as *mut c_void))?;
             Ok((Luna { handle: handle as usize, name: used }, rx))
         }
+    }
+
+    /// A call through the system helper library (libhelpers `HLunaServiceCall`, as SDL uses it), which sends on
+    /// the handle registered under the app's own id; its replies come back tagged `tag`. Stremio Origin
+    /// luna_webos.c `HCtx` is its context's layout; `multiple` asks for every reply of a subscription.
+    pub fn helper_call(uri: &str, payload: &str, tag: u64, multiple: bool) -> anyhow::Result<()> {
+        #[repr(C)]
+        struct HCtx {
+            cb: LsFilter,
+            ud: *mut c_void,
+            unknown: *mut c_void,
+            multiple: i32,
+            public: i32,
+            tok: std::ffi::c_ulong,
+        }
+        type FnHCall = unsafe extern "C" fn(*const c_char, *const c_char, *mut HCtx) -> i32;
+        unsafe {
+            let h = dlopen(cstr("libhelpers.so.2").as_ptr(), RTLD_NOW);
+            anyhow::ensure!(!h.is_null(), "no libhelpers");
+            let call: FnHCall = sym(h, "HLunaServiceCall").ok_or_else(|| anyhow::anyhow!("no HLunaServiceCall"))?;
+            // (kept for the subscription's life: the library holds on to it)
+            let ctx = Box::leak(Box::new(HCtx { cb: on_helper_reply, ud: tag as usize as *mut c_void, unknown: std::ptr::null_mut(), multiple: multiple as i32, public: 0, tok: 0 }));
+            HELPER_TAGS.lock().unwrap().push((ctx as *mut HCtx as usize, tag));
+            let r = call(cstr(uri).as_ptr(), cstr(payload).as_ptr(), ctx);
+            anyhow::ensure!(r == 0, "HLunaServiceCall {uri}: {r}");
+        }
+        Ok(())
     }
 
     /// Sends a call; every reply (several for a subscription) comes back tagged with `tag`.

@@ -12,6 +12,9 @@ use ot_core::server::Proxy;
 const TAG_LOAD: u64 = 1;
 const TAG_EVENTS: u64 = 2;
 const TAG_OTHER: u64 = 3;
+/// The TV's screensaver asking (bolli core/screensaver.ts).
+const TAG_SAVER: u64 = 4;
+const POWER: &str = "luna://com.webos.service.tvpower/power/";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Phase {
@@ -53,6 +56,8 @@ pub struct Player {
     /// A live stream's session is built but the picture waits (Twitch's content gate shows: bolli player.ts
     /// prefetches the session meanwhile); false lets it load.
     pub hold: bool,
+    /// Our name with the TV's power service (unique per start: the TV keeps a gone app's registration).
+    saver_name: String,
 }
 
 impl Player {
@@ -81,6 +86,37 @@ impl Player {
             error: String::new(),
             silent: false,
             hold: false,
+            saver_name: String::new(),
+        }
+    }
+
+    /// Keeps the screensaver away while a picture runs (bolli core/screensaver.ts): LG's screensaver blacks out
+    /// everything but a playing video (the chat, the overlay) after a few minutes without a key. Before it comes
+    /// the TV asks the apps registered with its power service, and one "no" keeps it away; paused, or with no
+    /// video, it comes as usual.
+    pub fn keep_screensaver_away(&mut self) {
+        // The power service takes it only from the app's own id (Stremio Origin), which SDL's helper library
+        // already holds in this process: the request goes through that library.
+        self.saver_name = self.app_id.clone();
+        let p = format!(r#"{{"subscribe":true,"clientName":"{}"}}"#, self.saver_name);
+        if let Err(e) = Luna::helper_call(&format!("{POWER}registerScreenSaverRequest"), &p, TAG_SAVER, true) {
+            log(&format!("screensaver: {e}"));
+        }
+    }
+
+    fn saver_asked(&mut self, payload: &str) {
+        let Some(ts) = ot_core::screensaver::active_timestamp(payload) else {
+            if payload.contains("\"returnValue\":false") || !payload.contains("\"state\"") {
+                log(&format!("screensaver: {}", payload.replace('\n', "")));
+            }
+            return;
+        };
+        // Held while a picture is loaded and not paused (a paused one lets it come, as bolli does).
+        let watching = matches!(self.phase, Phase::Playing | Phase::Loading) && !self.paused && (self.media_id.is_some() || self.phase == Phase::Loading);
+        let p = format!(r#"{{"clientName":"{}","ack":{},"timestamp":{ts}}}"#, self.saver_name, !watching);
+        log(&format!("screensaver: asked, {}", if watching { "held (a picture runs)" } else { "let through" }));
+        if let Err(e) = Luna::helper_call(&format!("{POWER}responseScreenSaverRequest"), &p, TAG_OTHER, false) {
+            log(&format!("screensaver: {e}"));
         }
     }
 
@@ -292,6 +328,7 @@ impl Player {
                         self.vod_event(&payload);
                     }
                 }
+                TAG_SAVER => self.saver_asked(&payload),
                 _ => {
                     if payload.contains("\"returnValue\":false") {
                         log(&format!("player: call failed: {payload}"));

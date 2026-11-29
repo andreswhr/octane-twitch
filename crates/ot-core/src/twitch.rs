@@ -92,8 +92,13 @@ impl Twitch {
     /// A live playback token as `player_type` / `platform`, asked as a guest (a signed-in token
     /// carried stitched ads in every player type, per bolli-twitch).
     pub fn live_token(&self, login: &str, player_type: &str, platform: &str) -> anyhow::Result<Token> {
+        self.live_token_as(login, player_type, platform, true)
+    }
+
+    /// `as_guest` false: with the account (a subscribers-only stream, bolli session.ts asks it again signed in).
+    pub fn live_token_as(&self, login: &str, player_type: &str, platform: &str, as_guest: bool) -> anyhow::Result<Token> {
         let q = "query($id: String!, $platform: String!, $playerType: String!) { streamPlaybackAccessToken(channelName: $id, params: {platform: $platform, playerType: $playerType}) { value signature } }";
-        let d = self.gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), true)?;
+        let d = self.gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), as_guest)?;
         let t = &d["streamPlaybackAccessToken"];
         match (t["value"].as_str(), t["signature"].as_str()) {
             (Some(v), Some(s)) => Ok(Token { value: v.into(), signature: s.into(), player_type: player_type.into() }),

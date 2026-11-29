@@ -63,15 +63,18 @@ pub struct Accent {
 }
 
 impl Accent {
-    /// Twitch purple default (used when no artwork is focused, or on Sign In / Profile / Search).
-    pub const fn twitch_default() -> Self {
-        Self {
-            acc: 0xff91_46ff,
-            acc2: 0xffb7_94ff,
-            acc3: 0xffd4_c0ff,
-            acc_d: 0xff5b_34e6,
-            fg: 0xffff_ffff,
-        }
+    /// The fallback where no artwork is focused (Sign In, Profile, Search): Stremio Origin's Purple, the dynamic
+    /// modes' default there (not Twitch's own purple: the brand rule in AGENTS.md).
+    pub fn base() -> Self {
+        Self::fixed(0)
+    }
+
+    /// One of Stremio Origin's fixed accents (`app.c` `ACCENTS`, `set_accent`), `i` in `prefs::ACCENTS` order
+    /// less the dynamic entry: 0 purple … 17 graphite.
+    pub fn fixed(i: usize) -> Self {
+        let c = FIXED[i.min(FIXED.len() - 1)];
+        let o = |v: u32| 0xff00_0000 | v;
+        Self { acc: o(c[0]), acc2: o(c[1]), acc3: o(c[2]), acc_d: o(c[3]), fg: fg_on(c[0], c[1]) }
     }
 
     /// Derives a rich, readable UI accent family from an artwork [`Palette`] (`app.c` `accent_of`).
@@ -97,6 +100,28 @@ impl Accent {
         Some(Self { acc, acc2, acc3, acc_d, fg: fg_on(acc, acc2) })
     }
 }
+
+/// Stremio Origin `app.c` `ACCENTS`: accent, second, light and deep of each fixed colour (0xRRGGBB).
+const FIXED: [[u32; 4]; 18] = [
+    [0x8c5cff, 0xb794ff, 0xc9b8ff, 0x5b34e6],
+    [0xa855f7, 0xd8b4fe, 0xe9d5ff, 0x7e22ce],
+    [0xd946ef, 0xf0abfc, 0xf5d0fe, 0xa21caf],
+    [0xec4899, 0xf9a8d4, 0xfbcfe8, 0xbe185d],
+    [0xf43f5e, 0xfda4af, 0xfecdd3, 0xbe123c],
+    [0xef4444, 0xfca5a5, 0xfecaca, 0xb91c1c],
+    [0xf97316, 0xfdba74, 0xfed7aa, 0xc2410c],
+    [0xf59e0b, 0xfcd34d, 0xfde68a, 0xb45309],
+    [0xeab308, 0xfde047, 0xfef08a, 0xa16207],
+    [0x84cc16, 0xbef264, 0xd9f99d, 0x4d7c0f],
+    [0x22c55e, 0x86efac, 0xbbf7d0, 0x15803d],
+    [0x10b981, 0x6ee7b7, 0xa7f3d0, 0x047857],
+    [0x14b8a6, 0x5eead4, 0xb5f5ea, 0x0f766e],
+    [0x06b6d4, 0x67e8f9, 0xcffafe, 0x0e7490],
+    [0x0ea5e9, 0x7dd3fc, 0xbae6fd, 0x0369a1],
+    [0x3b82f6, 0x93b4ff, 0xc4d6ff, 0x1d4ed8],
+    [0x6366f1, 0xa5b4fc, 0xc7d2fe, 0x4338ca],
+    [0x9aa3b5, 0xd3d8e2, 0xeef0f4, 0x525a6c],
+];
 
 fn first_ok(p: &Palette, with_muted: bool) -> Option<&Swatch> {
     if p.vibrant.ok {
@@ -298,7 +323,7 @@ pub struct AccentTheme {
 
 impl AccentTheme {
     pub fn new() -> Self {
-        let d = Accent::twitch_default();
+        let d = Accent::base();
         Self { from: d, to: d, cur: d, t: 1.0, dur: 0.75 }
     }
 

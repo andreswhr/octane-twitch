@@ -24,6 +24,7 @@ pub mod live;
 pub mod points;
 pub mod prefs;
 pub mod server;
+pub mod screensaver;
 pub mod timeline;
 pub mod twitch;
 pub mod vod;

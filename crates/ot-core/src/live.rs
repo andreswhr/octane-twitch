@@ -82,7 +82,18 @@ impl Upstream {
     pub fn resolve(&mut self, tw: &Twitch, login: &str) -> anyhow::Result<()> {
         let t = tw.live_token(login, &self.way.player_type, &self.way.platform)?;
         let master_url = tw.live_master_url(login, &t);
-        let master = tw.get(&master_url)?;
+        let (master_url, master) = match tw.get(&master_url) {
+            Ok(m) => (master_url, m),
+            // Subscribers only (usher 403 unauthorized_entitlements): the guest's token cannot have it, the
+            // account's may (bolli session.ts: asked again signed in, as the past broadcasts are).
+            Err(e) if tw.auth.is_some() && crate::gate::classify_error(&e, false) == crate::gate::Failure::SubOnly => {
+                let t = tw.live_token_as(login, &self.way.player_type, &self.way.platform, false)?;
+                let url = tw.live_master_url(login, &t);
+                let m = tw.get(&url)?;
+                (url, m)
+            }
+            Err(e) => return Err(e),
+        };
         let vs = hls::parse_master(&master, &master_url);
         let v = hls::pick(&vs, self.max_height).ok_or_else(|| anyhow::anyhow!("master without variants"))?;
         self.quality = v.name.clone();

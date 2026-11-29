@@ -7,6 +7,8 @@ impl App {
     pub fn tick(&mut self, player: &mut Player, catalog: &Catalog, dt: f32) {
         self.tick_motion(dt);
         self.tick_start(player, catalog);
+        self.tick_preview(player, catalog);
+        self.tick_retry(catalog);
         self.tick_chat_watch(player);
         if self.screen == Screen::Player {
             self.tick_player(player, catalog);
@@ -151,7 +153,9 @@ impl App {
             }
             None => {
                 self.chat = None;
-                crate::plane::full();
+                if !self.place_preview() {
+                    crate::plane::full();
+                }
             }
         }
     }
@@ -185,9 +189,22 @@ impl App {
                 }
             }
         }
-        let inside = self.muted.iter().any(|(a, b)| player.position >= *a && player.position < *b);
+        if self.dim_pending && player.phase == Phase::Playing {
+            self.dim_pending = false;
+            self.show_overlay();
+        }
+        let range = self.muted.iter().find(|(a, b)| player.position >= *a && player.position < *b).copied();
+        let inside = range.is_some();
         if inside && !self.in_muted && player.phase == Phase::Playing {
             self.toast("Audio for portions of this video has been muted as it appears to contain copyrighted content owned or controlled by a third party.");
+            // Octane's own: the offer to skip it, for a while, unless little of it is left.
+            if let Some((_, end)) = range.filter(|(_, b)| b - player.position > SKIP_MUTED_MIN_S) {
+                crate::log(&format!("player: muted at {:.0} s, skip to {end:.0} s offered", player.position));
+                self.skip_muted = Some((end, Instant::now() + Duration::from_secs(SKIP_MUTED_SHOW_S)));
+            }
+        }
+        if !inside {
+            self.skip_muted = None;
         }
         self.in_muted = inside;
         if vod && player.phase == Phase::Playing && self.kept_at.elapsed().as_secs() >= KEEP_EVERY_S {
@@ -282,10 +299,16 @@ impl App {
             let ct = (self.cat_focus / CAT_PER) as f32 * (STREAM_H + 110.0);
             self.cat_scroll += (ct - self.cat_scroll) * k;
         }
-        let want = if self.ch_in_rows { 360.0 } else { 900.0 };
+        // (Keep Preview: the rows start under the raised box, bolli channel.ts "the band leaves it clear")
+        let want = if !self.ch_in_rows { 900.0 } else if self.preview_rect().is_some() { 540.0 } else { 360.0 };
         self.ch_rows_y += (want - self.ch_rows_y) * k;
         let want_pill = if self.in_menu && self.menu < self.menu_items().len() { 1.0 } else { 0.0 };
         self.nav_pill_a += (want_pill - self.nav_pill_a) * (dt * 14.0).min(1.0);
         self.nav_stretch += (0.0 - self.nav_stretch) * (dt * 12.0).min(1.0);
     }
 }
+
+/// A muted stretch with less than this left (s) is not offered for skipping.
+const SKIP_MUTED_MIN_S: f64 = 5.0;
+/// How long the offer to skip a muted stretch shows (s).
+const SKIP_MUTED_SHOW_S: u64 = 10;

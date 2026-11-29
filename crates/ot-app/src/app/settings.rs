@@ -5,6 +5,7 @@ use super::*;
 impl App {
     pub(super) fn signed_in(&mut self, token: String, login: String, catalog: &Catalog) {
         let _ = favcore::atomic_write_json(&self.data_dir, "token.json", &serde_json::json!({ "token": token, "login": login }));
+        self.proxy_auth = Some(Some(token.clone()));
         catalog.ask(Ask::SetToken(Some(token)));
         self.account = Some(login);
         self.fol_loaded = false;
@@ -16,6 +17,7 @@ impl App {
     pub(super) fn sign_out(&mut self, catalog: &Catalog) {
         let _ = std::fs::remove_file(self.data_dir.join("token.json"));
         catalog.ask(Ask::SetToken(None));
+        self.proxy_auth = Some(None);
         self.account = None;
         self.fol_loaded = false;
         self.following = Rows::default();
@@ -43,12 +45,15 @@ impl App {
                 let d = if k == Key::Left { -1 } else { 1 };
                 self.prefs.start_page = STARTS[(i + d).rem_euclid(STARTS.len() as isize) as usize];
             }
+            Set::Accent if matches!(k, Key::Left | Key::Right) => self.prefs.step_accent(if k == Key::Left { -1 } else { 1 }),
             Set::Quality if k == Key::Ok => {
                 self.prefs.remembered_quality = None;
                 self.qpick = None;
             }
             Set::Mature if flip => self.prefs.mature_warning = !self.prefs.mature_warning,
             Set::AdsNotice if flip => self.prefs.ads_notice = !self.prefs.ads_notice,
+            Set::StartDim if flip => self.prefs.start_dim = !self.prefs.start_dim,
+            Set::KeepPreview if flip => self.prefs.keep_preview = !self.prefs.keep_preview,
             Set::Chat if k == Key::Ok => {
                 self.chatset_back = Screen::Settings;
                 self.chatset = Some(crate::chatset::ChatSettings::open());
@@ -111,6 +116,15 @@ impl App {
                 };
                 ("Start Page", name.into(), if name == "Home" { "The app opens on Home, as Twitch's TV app does.".into() } else { format!("The app opens on {name}{more}") })
             }
+            // Stremio Origin settings.c lookS "accent".
+            Set::Accent => {
+                let (key, name) = crate::prefs::ACCENTS[self.prefs.accent_index()];
+                ("Accent Color", name.into(), if key == "dynamic" {
+                    "Dynamic: the colors of the channel or game in focus.".into()
+                } else {
+                    format!("Every screen keeps {name}, whatever is in focus.")
+                })
+            }
             Set::Quality => match self.prefs.remembered_quality {
                 None => ("Remembered Quality", "Auto".into(), "New streams start at Auto: no quality is remembered.".into()),
                 Some(q) => ("Remembered Quality", format!("{}p", q.height), format!("New streams start at {}p. OK forgets it: they start at Auto.", q.height)),
@@ -122,6 +136,19 @@ impl App {
                 "Mature content plays at once; Twitch's age and region restrictions still apply.".into()
             }),
             Set::AdsNotice => ("Ads Skipped Notice", on(self.prefs.ads_notice), if self.prefs.ads_notice { "A short notice shows each time a commercial break is skipped.".into() } else { "Commercial breaks are skipped without a notice.".into() }),
+            // bolli settings.ts DIM.
+            Set::StartDim => ("Start Dim", on(self.prefs.start_dim), if self.prefs.start_dim {
+                "A player opens with its info over a dimmed picture for a moment, as in Twitch's TV app.".into()
+            } else {
+                // (bolli's line goes on "keys act at once": here, as ever with the info hidden, a key shows it first)
+                "A player opens on a clear picture; the first key shows its info.".into()
+            }),
+            // bolli settings.ts PREVIEW.
+            Set::KeepPreview => ("Keep Preview on Channel Page", on(self.prefs.keep_preview), if self.prefs.keep_preview {
+                "On a channel's page, its live preview stays in view beside the header while you browse its videos.".into()
+            } else {
+                "On a channel's page, the header covers its live preview while you browse its videos, as in Twitch's TV app.".into()
+            }),
             Set::Chat => ("Live Chat", String::new(), crate::chatset::summary(&self.prefs)),
             // bolli settings.ts HISTORY, CLEAR, LIVE_ROW, ALL_ROW (docs/SETTINGS.md).
             Set::WatchHistory => match self.prefs.history_mode {
@@ -181,6 +208,12 @@ impl App {
                 let v = if matches!(s, Set::Version | Set::Profile) { value } else { format!("‹  {value}  ›") };
                 let vw = t.measure(&v, 26, Weight::Bold);
                 t.draw(g, &v, LEFT + w - 32.0 - vw, y + 28.0, 26, Weight::Bold, fg);
+                if matches!(s, Set::Accent) {
+                    // the colour itself beside its name (Stremio Origin draws its swatches)
+                    let (cx, cy) = (LEFT + w - 32.0 - vw - 26.0, y + 45.0);
+                    g.circle(cx, cy, 13.0, 0xffff_ffff);
+                    g.circle(cx, cy, 11.0, acc.acc);
+                }
             }
         }
         self.draw_menu(g, t);
