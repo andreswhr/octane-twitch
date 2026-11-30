@@ -25,15 +25,16 @@ low memory use (about 50 MB while browsing).
 
 ## Features
 
-- **Live streams, VODs, and clips**: ad-free live playback via a local HLS proxy (with optional "Ad break skipped" notice), VOD playback with seek bar, resume position, and muted-segment indicators, and clips with "Watch Full Video".
+- **Live streams, VODs, and clips**: ad-free live playback via a local HLS proxy (with optional "Ad break skipped" notice), VOD playback with seek bar, resume position, muted-segment indicators and a "Skip Muted Part" shortcut, and clips with "Watch Full Video".
+- **Live rewind**: press Left on a live stream to go back into the broadcast's recording, with its own seek bar and chat replay; moving to the end returns to live. Broadcasts that are still live can also be opened from their channel page at any point.
 - **Chat**: live chat and synchronized VOD chat replay, Twitch/7TV/BTTV/FFZ static and animated emotes, badges, Twemoji, and sending chat messages via the TV system keyboard.
 - **Live Chat settings**: side-by-side or overlay layout, position and height, bottom styles (Ticker, Band, One at a time), interactive move and resize, background styles, timestamps, avatars, message fade, and per-kind emote filtering.
-- **Quality**: stream and VOD quality selector (Auto and individual variants) with remembered preference.
+- **Quality**: stream and VOD quality selector (Auto and individual variants) with remembered preference, Twitch's 1440p when signed in, and Auto stepping down a quality when the picture keeps stalling.
 - **Account**: device-code and QR sign-in (`twitch.tv/activate`), Following view (live and offline channels), Follow/Unfollow on channel pages and player, watch-time reporting, channel points balance, and optional bonus claiming (off by default).
-- **Local Favorites and Watch History**: local Favorites tab (Continue Watching, Live Now, All Favorites, Latest Broadcasts) and an optional dedicated Watch History tab.
+- **Local Favorites and Watch History**: local Favorites tab (Continue Watching, Live Now, All Favorites, Latest Broadcasts) and an optional dedicated Watch History tab. Hold OK on any channel tile to add or remove a favorite, reorder favorites, or remove an entry from history. Optional Favorites Previews play a past broadcast in its tile.
 - **Content warnings**: mature content gate (configurable in Settings) and unavailable or restricted playback notices.
-- **Browse and Search**: Home, category Browse grid, channel pages (profile info, past broadcasts, clips), and Search with on-screen keyboard, recent searches, live suggestions, and channel/video/category results.
-- **Settings and input**: configurable start page, notices, chat, and history options; supports D-pad remotes and LG Magic Remote pointer and scroll wheel.
+- **Browse and Search**: Home, category Browse grid, channel pages (profile info, a live or latest-video preview, past broadcasts, clips), and Search with on-screen keyboard, recent searches, live suggestions, and channel/video/category results. What a tile opens is fetched ahead while focus rests on it, so it opens at once.
+- **Settings and input**: configurable start page, accent color, notices, chat, and history options; supports D-pad remotes and LG Magic Remote pointer and scroll wheel. The TV's screensaver stays away while a video plays.
 
 ## FAQ
 
