@@ -108,6 +108,23 @@ fn run() -> anyhow::Result<()> {
     let proxy = proxy.ok_or_else(|| anyhow::anyhow!("no free port for the proxy"))?;
     let mut player = player::Player::new(lunah, replies, proxy, APP_ID, window_id);
     player.keep_screensaver_away();
+    // {"fake_break":[from_s,len_s]}: a commercial break made up in the live stream (the backup fills it).
+    if let Some(b) = params["fake_break"].as_array() {
+        let s = |i: usize| Duration::from_secs_f64(b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        player.proxy.set_fake_break(s(0), s(1));
+    }
+    // Issue 1 hooks: {"fake_stuck":[from_s,len_s]} Twitch's playlist stops moving for a while; {"fake_error":at_s}
+    // one fetch fails; {"allow_repeats":true} the timeline appends repeats as 0.1.0 did.
+    if let Some(b) = params["fake_stuck"].as_array() {
+        let s = |i: usize| Duration::from_secs_f64(b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        player.proxy.set_fake_stuck(s(0), s(1));
+    }
+    if let Some(at) = params["fake_error"].as_f64() {
+        player.proxy.set_fake_error(Duration::from_secs_f64(at));
+    }
+    if params["allow_repeats"].as_bool() == Some(true) {
+        player.proxy.set_allow_repeats(true);
+    }
 
     // The app's writable folder (data/, shipped 0777 in the ipk: the app runs unprivileged), and a saved
     // sign-in there ({"token","login"}); else a guest.
@@ -144,6 +161,8 @@ fn run() -> anyhow::Result<()> {
     if params["prefs"].is_object() {
         app.prefs_for_run(&params["prefs"]);
     }
+    // {"stalls":N}: N stalls made up in the playback on screen, one every 8 s (Auto steps down after two).
+    app.fake_stalls(params["stalls"].as_u64().unwrap_or(0) as u32);
     if params["chatsettings"].as_bool() == Some(true) {
         app.open_chat_settings();
     }
@@ -168,18 +187,21 @@ fn run() -> anyhow::Result<()> {
     }
 
     // Test hook: {"keys":"right,right,ok,back"} presses those keys one by one (every 2.5 s or "key_ms", from 8 s);
-    // "wait" lets one turn pass.
-    let mut script: std::collections::VecDeque<Option<app::Key>> = params["keys"]
+    // "wait" lets one turn pass; "okdown" and "okup" press and release OK apart (OK held: "okdown,okup" with key_ms
+    // over 400). Every other key is pressed and released at once.
+    let mut script: std::collections::VecDeque<Option<(app::Key, u8)>> = params["keys"]
         .as_str()
         .unwrap_or_default()
         .split(',')
         .filter_map(|k| match k.trim() {
-            "up" => Some(Some(app::Key::Up)),
-            "down" => Some(Some(app::Key::Down)),
-            "left" => Some(Some(app::Key::Left)),
-            "right" => Some(Some(app::Key::Right)),
-            "ok" => Some(Some(app::Key::Ok)),
-            "back" => Some(Some(app::Key::Back)),
+            "up" => Some(Some((app::Key::Up, 3))),
+            "down" => Some(Some((app::Key::Down, 3))),
+            "left" => Some(Some((app::Key::Left, 3))),
+            "right" => Some(Some((app::Key::Right, 3))),
+            "ok" => Some(Some((app::Key::Ok, 3))),
+            "okdown" => Some(Some((app::Key::Ok, 1))),
+            "okup" => Some(Some((app::Key::Ok, 2))),
+            "back" => Some(Some((app::Key::Back, 3))),
             "wait" => Some(None),
             _ => None,
         })
@@ -198,7 +220,12 @@ fn run() -> anyhow::Result<()> {
                     if ev.u32_at(20) == 505 {
                         app.quit = true; // EXIT
                     } else if let Some(k) = key_of(&ev) {
-                        app.key(k, &mut player, &catalog);
+                        app.key_down(k, &mut player, &catalog);
+                    }
+                }
+                SDL_KEYUP => {
+                    if let Some(k) = key_of(&ev) {
+                        app.key_up(k, &mut player, &catalog);
                     }
                 }
                 // The Magic Remote's pointer (in the window's pixels: scaled to the 1920x1080 layout).
@@ -225,9 +252,14 @@ fn run() -> anyhow::Result<()> {
         }
         if !script.is_empty() && Instant::now() >= next_key {
             next_key = Instant::now() + Duration::from_millis(params["key_ms"].as_u64().unwrap_or(2500));
-            if let Some(k) = script.pop_front().flatten() {
-                log(&format!("script key {k:?}"));
-                app.key(k, &mut player, &catalog);
+            if let Some((k, how)) = script.pop_front().flatten() {
+                log(&format!("script key {k:?} ({})", ["", "down", "up", "tap"][how as usize]));
+                if how & 1 != 0 {
+                    app.key_down(k, &mut player, &catalog);
+                }
+                if how & 2 != 0 {
+                    app.key_up(k, &mut player, &catalog);
+                }
                 log(&format!("  -> {}", app.focus_state()));
             }
         }

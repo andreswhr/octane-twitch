@@ -29,12 +29,16 @@ use std::collections::HashMap;
 
 mod draw_player;
 mod draw_screens;
+mod hold;
 mod hooks;
 mod library;
 mod pager;
 mod player;
 mod preview;
+mod rest;
+mod rewind;
 mod search;
+mod stall;
 mod settings;
 mod tick;
 
@@ -144,11 +148,12 @@ enum Set {
     ClearHistory,
     LiveRow,
     AllRow,
+    FavPreviews,
     Notices,
     Points,
     Version,
 }
-const SETTINGS: [Set; 16] = [
+const SETTINGS: [Set; 17] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
@@ -162,6 +167,7 @@ const SETTINGS: [Set; 16] = [
     Set::Chat,
     Set::LiveRow,
     Set::AllRow,
+    Set::FavPreviews,
     Set::Notices,
     Set::Points,
     Set::Version,
@@ -261,6 +267,8 @@ enum Hit {
     Retry,
     /// The offer to skip a past broadcast's muted stretch.
     SkipMuted,
+    /// A choice of the channel's menu (OK held on a tile).
+    Hold(usize),
     Back,
 }
 
@@ -490,6 +498,12 @@ pub struct App {
     fav_touched: bool,
     /// Watch History kept on the TV (bolli api/history.ts), Twitch's answer about its channels, its page's rows.
     history: WatchHistory,
+    /// OK held on a tile: the press, the channel's menu, a favorite being moved.
+    hold: hold::Hold,
+    /// Focus resting on a tile: its key, since when, and whether it was asked ahead.
+    rest: (String, Instant, bool),
+    /// Stalls of the playback on screen, and Auto's ceiling for the run.
+    stalls: stall::Stalls,
     hist_answer: HistoryAnswer,
     hist_asked: Option<Instant>,
     hist_rows: Rows,
@@ -500,6 +514,10 @@ pub struct App {
     /// Twitch's content gate for what is playing, its answer (id, gate) and a failure told by the worker.
     gating: Gating,
     gate_answer: Option<(String, Option<GateInfo>)>,
+    /// Live rewind: the live line, and the live stream to come back to while its recording plays.
+    rw: rewind::Rewind,
+    /// Favorites Previews: the past broadcast whose picture moves in its tile.
+    fav_pv: Option<String>,
     failed: Option<(String, Failure)>,
     /// Channels whose mature gate was passed in this run (bolli gate.ts `accepted`).
     gate_ok: std::collections::HashSet<String>,
@@ -546,6 +564,8 @@ pub struct App {
     /// The past broadcast that plays: its qualities (name, height, media playlist) and its master playlist (Auto).
     vod_q: Vec<(String, u32, String)>,
     vod_master: String,
+    /// The past broadcast playing still records: it plays through the local proxy, which adds its end.
+    vod_rec: bool,
     /// Writing to the chat (SmartTwitchTV's chat input): the text and the keyboard's focus, while open.
     compose: Option<(String, (usize, usize))>,
     /// Test hook: a line posted once the chat may post (launch parameter "say").
@@ -653,6 +673,9 @@ impl App {
             fav_rows: Rows::default(),
             fav_touched: false,
             history: WatchHistory::load(&data_dir),
+            hold: Default::default(),
+            rest: (String::new(), Instant::now(), false),
+            stalls: Default::default(),
             hist_answer: HistoryAnswer::load(&data_dir),
             hist_asked: None,
             hist_rows: Rows::default(),
@@ -660,6 +683,8 @@ impl App {
             chatset: None,
             gating: Gating::Open,
             gate_answer: None,
+            rw: Default::default(),
+            fav_pv: None,
             failed: None,
             gate_ok: Default::default(),
             seek: SeekTrack::default(),
@@ -686,6 +711,7 @@ impl App {
             q_x: std::cell::Cell::new(0.0),
             vod_q: Vec::new(),
             vod_master: String::new(),
+            vod_rec: false,
             compose: None,
             say: None,
             hits: std::cell::RefCell::new(Vec::new()),
@@ -800,7 +826,16 @@ impl App {
                 }
             }
             Msg::Gate(id, g) => self.gate_answer = Some((id, g)),
+            Msg::LiveInfo(login, u) => self.rw.answer = Some((login, u)),
             Msg::Failed(id, f) => self.failed = Some((id, f)),
+            Msg::Recording(id, on) => {
+                if on {
+                    crate::log("player: the broadcast still records: served with an end");
+                }
+                if self.playing.as_ref().is_some_and(|c| c.id == id) || self.preview.as_ref().is_some_and(|p| !p.live && p.key == id) {
+                    self.vod_rec = on;
+                }
+            }
             Msg::Muted(id, ranges) => {
                 crate::log(&format!("player: {} muted stretches", ranges.len()));
                 if let Some(p) = self.preview.as_mut().filter(|p| !p.live && p.key == id) {
@@ -843,6 +878,8 @@ impl App {
                     self.clip_video = Some((video, at));
                 }
             }
+            Msg::AddFavorite(Some(f)) => self.set_favorite(f, true),
+            Msg::AddFavorite(None) => self.toast("Failed to add to Favorites. Please try again."),
             Msg::NotInterestedFailed => self.toast("Failed to remove interest. Please try again."),
             Msg::FollowFailed(on) => self.toast(if on { "Failed to follow. Please try again." } else { "Failed to unfollow. Please try again." }),
             Msg::IsFollowing(login, on) => {
@@ -1075,6 +1112,14 @@ impl App {
     pub fn pointer(&mut self, x: f32, y: f32, click: bool, player: &mut Player, catalog: &Catalog) {
         self.pointer_on = true;
         let hit = self.hits.borrow().iter().rev().find(|h| x >= h.0 && x < h.0 + h.2 && y >= h.1 && y < h.1 + h.3).map(|h| h.4);
+        // The channel's menu takes the pointer while open; a favorite being moved goes by the keys only.
+        if self.hold.menu.is_some() {
+            self.hold_pointer(hit, click, player, catalog);
+            return;
+        }
+        if self.hold.moving.is_some() {
+            return;
+        }
         // Chat Settings: its rows (a click is OK on one: the next value, Move and resize starts).
         if self.screen == Screen::ChatSettings {
             let on = self.chatset.as_mut().is_some_and(|cs| cs.point(x, y));
@@ -1179,7 +1224,7 @@ impl App {
                 self.set_focus = i;
             }
             Hit::Retry => self.in_menu = false,
-            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted => {}
+            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted | Hit::Hold(_) => {}
         }
         if click {
             self.key(if h == Hit::Back { Key::Back } else { Key::Ok }, player, catalog);
@@ -1207,6 +1252,9 @@ impl App {
         };
         self.orbs.push(orb_k, 0.55);
 
+        if self.hold_key(k, player, catalog) {
+            return;
+        }
         if !self.in_menu && self.failed_key(k, catalog) {
             return;
         }
@@ -1487,6 +1535,7 @@ impl App {
             Screen::SignIn => self.draw_signin(g, t),
             Screen::Profile => self.draw_profile(g, t),
         }
+        self.draw_hold(g, t);
         if let Some(to) = &self.toast {
             if Instant::now() < to.until {
                 let right = if self.chat.is_some() && self.screen == Screen::Player { self.video_rect().x + self.video_rect().w } else { W };

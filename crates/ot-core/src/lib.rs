@@ -17,6 +17,7 @@ pub mod emotes;
 pub mod favorites;
 pub mod follow;
 pub mod gate;
+pub mod heldok;
 pub mod history;
 pub mod hls;
 pub mod http;

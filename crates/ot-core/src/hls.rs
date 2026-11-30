@@ -101,6 +101,25 @@ pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
     out
 }
 
+/// Of the signed-in viewer's variants, those the guest's list lacks: Twitch's 1440p (bolli high.ts extraQualities).
+/// Told apart by height and frame rate, not by name: both lists call their source "chunked" (the guest's a 1080p or
+/// lower H.264, the account's the 1440p HEVC). Each is named by its picture ("1440p60"). Best first.
+pub fn extra_variants(guest: &[Variant], account: &[Variant]) -> Vec<Variant> {
+    let fps = |v: &Variant| v.fps.round() as u32;
+    account
+        .iter()
+        .filter(|a| !guest.iter().any(|g| g.height == a.height && fps(g) == fps(a)))
+        .map(|a| Variant { name: format!("{}p{}", a.height, fps(a)), ..a.clone() })
+        .collect()
+}
+
+/// The guest's variants and `extra` in one list, best first.
+pub fn merged(guest: &[Variant], extra: &[Variant]) -> Vec<Variant> {
+    let mut all: Vec<Variant> = guest.iter().chain(extra).cloned().collect();
+    all.sort_by(|a, b| (b.height, b.fps as u32, b.bandwidth).cmp(&(a.height, a.fps as u32, a.bandwidth)));
+    all
+}
+
 /// The best variant not taller than `max_height` (else the smallest one).
 pub fn pick(variants: &[Variant], max_height: u32) -> Option<&Variant> {
     variants.iter().find(|v| v.height <= max_height).or(variants.last())
@@ -153,6 +172,42 @@ pub fn parse_media(text: &str, base: &str, ad_class: &str) -> MediaPlaylist {
     p
 }
 
+/// A past broadcast's media playlist for the TV's player (bolli master.ts pastBroadcast): its addresses made whole
+/// (it is served from the local proxy), its first date tag only, and an end when it has none. A broadcast still
+/// recording has no end, and the TV's player takes it for live: a start anywhere but its edge fails ("seek
+/// Failure"). True: the end was added (the broadcast still records).
+pub fn past_broadcast(text: &str, base: &str) -> (String, bool) {
+    let mut out = String::with_capacity(text.len() + 64);
+    let (mut dated, mut ended) = (false, false);
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with("#EXT-X-PROGRAM-DATE-TIME:") {
+            if dated {
+                continue;
+            }
+            dated = true;
+            out.push_str(line);
+        } else if line == "#EXT-X-PLAYLIST-TYPE:EVENT" {
+            out.push_str("#EXT-X-PLAYLIST-TYPE:VOD");
+        } else if let Some(v) = line.strip_prefix("#EXT-X-MAP:") {
+            match attr(v, "URI") {
+                Some(u) => out.push_str(&line.replacen(&format!("\"{u}\""), &format!("\"{}\"", resolve(base, u)), 1)),
+                None => out.push_str(line),
+            }
+        } else if !line.is_empty() && !line.starts_with('#') {
+            out.push_str(&resolve(base, line));
+        } else {
+            ended |= line == "#EXT-X-ENDLIST";
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    if !ended {
+        out.push_str("#EXT-X-ENDLIST\n");
+    }
+    (out, !ended)
+}
+
 impl Segment {
     pub fn is_ad(&self, live_title: &str) -> bool {
         self.title != live_title
@@ -175,6 +230,21 @@ mod tests {
         assert_eq!(v[0].codecs, "avc1.4D401F,mp4a.40.2");
         assert_eq!(pick(&v, 720).unwrap().name, "720p60");
         assert_eq!(pick(&v, 100).unwrap().name, "360p30");
+    }
+
+    #[test]
+    fn account_adds_1440p() {
+        let guest = parse_master(MASTER, "https://a/m.m3u8");
+        let hevc = "#EXT-X-STREAM-INF:BANDWIDTH=12000000,RESOLUTION=2560x1440,CODECS=\"hev1.1.6.L150.90,mp4a.40.2\",VIDEO=\"chunked\",FRAME-RATE=60.000
+https://b/1440.m3u8
+";
+        let account = parse_master(&format!("{MASTER}{hevc}"), "https://b/m.m3u8");
+        let extra = extra_variants(&guest, &account);
+        assert_eq!(extra.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["1440p60"]);
+        let all = merged(&guest, &extra);
+        assert_eq!(all[0].name, "1440p60");
+        assert_eq!(pick(&all, 1080).unwrap().name, "1080p60");
+        assert_eq!(pick(&all, 1440).unwrap().uri, "https://b/1440.m3u8");
     }
 
     #[test]
@@ -234,5 +304,20 @@ mod muted_tests {
         let t = "#EXTM3U\n#EXTINF:10.000,\n0.ts\n#EXTINF:10.000,\n1-muted.ts\n#EXTINF:10.000,\n2-muted.ts\n#EXTINF:5.5,\n3.ts\n#EXTINF:10.000,\n4-muted.ts\n#EXT-X-ENDLIST\n";
         assert_eq!(super::muted_ranges(t), vec![(10.0, 30.0), (35.5, 45.5)]);
         assert!(super::muted_ranges("#EXTINF:10,\n0.ts\n").is_empty());
+    }
+
+    #[test]
+    fn past_broadcast_whole_addresses_and_an_end() {
+        let base = "https://cdn.example/abc/chunked/index-dvr.m3u8";
+        let t = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MAP:URI=\"init-0.mp4\"\n#EXT-X-PROGRAM-DATE-TIME:a\n#EXTINF:10.000,\n0.mp4\n#EXT-X-PROGRAM-DATE-TIME:b\n#EXTINF:10.000,\n1.mp4\n";
+        let (out, recording) = super::past_broadcast(t, base);
+        assert!(recording);
+        assert_eq!(
+            out,
+            "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MAP:URI=\"https://cdn.example/abc/chunked/init-0.mp4\"\n#EXT-X-PROGRAM-DATE-TIME:a\n#EXTINF:10.000,\nhttps://cdn.example/abc/chunked/0.mp4\n#EXTINF:10.000,\nhttps://cdn.example/abc/chunked/1.mp4\n#EXT-X-ENDLIST\n"
+        );
+        let (out, recording) = super::past_broadcast("#EXTINF:10,\n0.ts\n#EXT-X-ENDLIST\n", base);
+        assert!(!recording);
+        assert_eq!(out.matches("#EXT-X-ENDLIST").count(), 1);
     }
 }

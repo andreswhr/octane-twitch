@@ -29,6 +29,7 @@ app folder (`crates/ot-core/src/prefs.rs`). Unknown or missing keys fall back to
 | Live Chat | page | see below | Opens the chat settings page, with an example chat behind it. |
 | Live Now Row | On, Off | On | The row of live favorites in Favorites. |
 | All Favorites Row | On, Off | On | The row with every favorite, live or not. |
+| Favorites Previews | On, Off | Off | On: in Favorites' Latest Broadcasts, a past broadcast plays in its tile, with sound, once focus rests on it; OK takes it full screen as it is. Off: pictures only. |
 | Gift and Raid Notices | On, Off | On | Chat also shows gift subs and raids. |
 | Channel Points Bonus | On, Off | **Off** | When signed in, claims the bonus Twitch offers while you watch a live stream. Off by default because it acts on your account (bolli turns it on). |
 | Version | — | — | The installed version. |
@@ -59,7 +60,7 @@ OK again saves it and Back restores the previous box.
 
 ## Settings from bolli that are not here
 
-Not done yet: **Start Dim**, **Stream Requests**, **Keep Preview on Channel Page** and **Favorites Previews**.
+Not done yet: **Stream Requests**.
 
 Left out on purpose:
 

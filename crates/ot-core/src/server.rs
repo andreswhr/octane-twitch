@@ -21,6 +21,11 @@ pub struct State {
     /// Bumped on every switch: the player must load the stream again.
     pub generation: u64,
     pub fake_break: Option<(Duration, Duration)>,
+    /// Test hooks (issue 1): main's playlist stuck (from, len) and one failed fetch (at), after each session starts;
+    /// repeats appended as 0.1.0 did.
+    pub fake_stuck: Option<(Duration, Duration)>,
+    pub fake_error: Option<Duration>,
+    pub allow_repeats: bool,
     pub error: Option<String>,
     /// Whether the published timeline is in a break (kept here: the session is lent to the refresher).
     pub in_break: bool,
@@ -34,8 +39,16 @@ pub struct State {
     /// The playing session's qualities (name, height) and the one playing.
     pub qualities: Vec<(String, u32)>,
     pub quality: String,
+    /// The playing variant as the master declares it ("": the 1080p60 H.264 envelope).
+    pub inf: String,
+    /// The playing variant is the account's 1440p (HEVC): a break's backup (H.264) cannot follow it in place.
+    pub high: bool,
     /// The signed-in account's token, used only for a subscribers-only stream (live.rs resolve).
     auth: Option<String>,
+    /// A past broadcast's media playlist served at /vod.m3u8 with an end added (live rewind: the broadcast's
+    /// recording, which has none while it records), and whether the last one served still recorded.
+    vod: String,
+    pub vod_recording: bool,
 }
 
 #[derive(Clone)]
@@ -56,6 +69,9 @@ impl Proxy {
             want: None,
             generation: 0,
             fake_break: None,
+            fake_stuck: None,
+            fake_error: None,
+            allow_repeats: false,
             error: None,
             in_break: false,
             offline: false,
@@ -64,8 +80,13 @@ impl Proxy {
             max_height,
             qualities: Vec::new(),
             quality: String::new(),
+            inf: String::new(),
+            high: false,
             auth: None,
+            vod: String::new(),
+            vod_recording: false,
         }));
+        let agent = crate::http::agent(&tw.cfg.user_agent);
         let st = state.clone();
         let lg = log.clone();
         std::thread::Builder::new().name("ot-refresh".into()).spawn(move || refresher(tw, st, lg))?;
@@ -75,8 +96,9 @@ impl Proxy {
                 let Ok(stream) = conn else { continue };
                 let st = st.clone();
                 let lg = log.clone();
+                let agent = agent.clone();
                 let _ = std::thread::Builder::new().name("ot-client".into()).spawn(move || {
-                    if let Err(e) = serve(stream, &st, port) {
+                    if let Err(e) = serve(stream, &st, port, &agent) {
                         lg(&format!("http client: {e}"));
                     }
                 });
@@ -170,6 +192,13 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                 let t = Instant::now() + from;
                 s.fake_break = Some((t, t + len));
             }
+            {
+                let g = st.lock().unwrap();
+                let now = Instant::now();
+                s.main.fake_stuck = g.fake_stuck.map(|(from, len)| (now + from, now + from + len));
+                s.main.fake_error = g.fake_error.map(|at| now + at);
+                s.timeline.allow_repeats = g.allow_repeats;
+            }
             match s.refresh(&tw) {
                 Ok(()) => {
                     log(&format!("session {login}: main {} {}, backup {}, [{}]", s.main.way.player_type, s.main.quality, s.backup_quality(), s.timeline.sketch()));
@@ -179,6 +208,8 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                     g.breaks = s.timeline.stats.breaks;
                     g.qualities = s.main.variants.clone();
                     g.quality = s.main.quality.clone();
+                    g.inf = s.main.inf.clone();
+                    g.high = s.main.playing_high;
                     g.session = Some(s);
                     g.generation += 1;
                     g.error = None;
@@ -215,15 +246,16 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                         st.lock().unwrap().offline = true;
                     }
                 }
-                Ok(()) if after.main != before.main || after.backup != before.backup || after.ads_dropped != before.ads_dropped => log(&format!(
-                    "[{}]{} main={} backup={} ads={} starved={} breaks={}",
+                Ok(()) if after.main != before.main || after.backup != before.backup || after.ads_dropped != before.ads_dropped || after.repeats != before.repeats => log(&format!(
+                    "[{}]{} main={} backup={} ads={} starved={} breaks={} repeats={}",
                     s.timeline.sketch(),
                     if s.timeline.in_break() { " BREAK" } else { "" },
                     after.main,
                     after.backup,
                     after.ads_dropped,
                     after.starved,
-                    after.breaks
+                    after.breaks,
+                    after.repeats
                 )),
                 Ok(()) => {}
             }
@@ -240,7 +272,7 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
     }
 }
 
-fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16) -> anyhow::Result<()> {
+fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16, agent: &ureq::Agent) -> anyhow::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     loop {
@@ -256,12 +288,25 @@ fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16) -> anyhow::Re
             }
         }
         let (status, ctype, body) = if path.starts_with("/master.m3u8") {
-            // One variant, declared at the main stream's 1080p60 so the decoder is set up for it
-            // (the backup's 360p fits inside the same envelope).
-            let b = format!(
-                "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080,CODECS=\"avc1.4D401F,mp4a.40.2\",FRAME-RATE=60.000\nhttp://127.0.0.1:{port}/live.m3u8\n"
-            );
+            // One variant, declared as the main stream's so the decoder is set up for it (the backup's 360p fits
+            // inside the same envelope); until it is known, 1080p60 H.264. Twitch's 1440p is HEVC: declared as
+            // H.264 the TV's player fails at once ("Playing error").
+            let inf = st.lock().unwrap().inf.clone();
+            let inf = if inf.is_empty() { "BANDWIDTH=8000000,RESOLUTION=1920x1080,CODECS=\"avc1.4D401F,mp4a.40.2\",FRAME-RATE=60.000".to_string() } else { inf };
+            let b = format!("#EXTM3U\n#EXT-X-STREAM-INF:{inf}\nhttp://127.0.0.1:{port}/live.m3u8\n");
             ("200 OK", "application/vnd.apple.mpegurl", b)
+        } else if path.starts_with("/vod.m3u8") {
+            // (fetched each time: a broadcast still recording grows, and a start again picks that up)
+            let src = st.lock().unwrap().vod.clone();
+            match crate::http::get_text(agent, &src) {
+                Ok(text) => {
+                    let (b, recording) = crate::hls::past_broadcast(&text, &src);
+                    st.lock().unwrap().vod_recording = recording;
+                    ("200 OK", "application/vnd.apple.mpegurl", b)
+                }
+                Err(e) => ("502 Bad Gateway", "text/plain", format!("{e:#}
+")),
+            }
         } else if path.starts_with("/live.m3u8") {
             let mut g = st.lock().unwrap();
             g.requests += 1;
@@ -279,7 +324,7 @@ fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16) -> anyhow::Re
                         "login": s.login, "uptime_s": g.started.elapsed().as_secs(), "requests": g.requests,
                         "generation": g.generation, "in_break": s.timeline.in_break(), "sketch": s.timeline.sketch(),
                         "main": x.main, "backup": x.backup, "ads_dropped": x.ads_dropped, "starved": x.starved,
-                        "breaks": x.breaks, "main_quality": s.main.quality, "main_resets": s.main.resets(), "backup_quality": s.backup_quality(),
+                        "breaks": x.breaks, "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(), "backup_quality": s.backup_quality(),
                         "last_error": s.last_error, "error": g.error, "qualities": g.qualities.len(), "max_height": g.max_height,
                     })
                 }
@@ -300,8 +345,40 @@ fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16) -> anyhow::Re
 }
 
 impl Proxy {
+    /// The account's 1440p (HEVC) plays.
+    pub fn high(&self) -> bool {
+        self.state.lock().unwrap().high
+    }
+
+    /// A past broadcast's media playlist served from here with an end added (it may still record): its local
+    /// address, a new one each time so the player asks it again.
+    pub fn vod_url(&self, src: &str) -> String {
+        let mut g = self.state.lock().unwrap();
+        g.vod = src.to_string();
+        g.requests += 1;
+        format!("http://127.0.0.1:{}/vod.m3u8?n={}", self.port, g.requests)
+    }
+
+    /// The last past broadcast served still recorded (its end was added).
+    pub fn vod_recording(&self) -> bool {
+        self.state.lock().unwrap().vod_recording
+    }
+
     /// Test hook: a simulated break `from` after each session starts, lasting `len`.
     pub fn set_fake_break(&self, from: Duration, len: Duration) {
         self.state.lock().unwrap().fake_break = Some((from, len));
+    }
+
+    /// Test hooks (issue 1): see State.
+    pub fn set_fake_stuck(&self, from: Duration, len: Duration) {
+        self.state.lock().unwrap().fake_stuck = Some((from, len));
+    }
+
+    pub fn set_fake_error(&self, at: Duration) {
+        self.state.lock().unwrap().fake_error = Some(at);
+    }
+
+    pub fn set_allow_repeats(&self, on: bool) {
+        self.state.lock().unwrap().allow_repeats = on;
     }
 }

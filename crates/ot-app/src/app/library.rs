@@ -35,6 +35,10 @@ impl App {
     /// Favorites' rows (bolli favorites.ts draw): Continue Watching (Watch History in Favorites), Live Now and All
     /// Favorites as Settings let them show, then Latest Broadcasts.
     pub(super) fn rebuild_favorites(&mut self) {
+        // (not under a favorite being moved: once it is set down)
+        if self.hold.moving.is_some() {
+            return;
+        }
         let now = crate::chat::now_ms();
         let mut rows = Vec::new();
         if self.prefs.history_mode == HistoryMode::Favorites {
@@ -90,19 +94,8 @@ impl App {
     /// The channel page's Favorite button (bolli favorites/star.ts): OK adds or takes it off the list at once.
     pub(super) fn toggle_favorite(&mut self) {
         let Some(c) = self.channel.as_ref().filter(|c| !c.id.is_empty()) else { return };
-        let (id, login, name, avatar) = (c.id.clone(), c.login.clone(), c.display_name.clone(), c.avatar.clone());
-        if self.favs.contains(&id) {
-            self.favs.remove(&id);
-            self.toast("Removed from Favorites");
-        } else if self.favs.add(favcore::Favorite::new(id, login, name, avatar)) {
-            self.toast("Added to Favorites");
-        } else {
-            self.toast(&format!("Favorites is full ({}). Remove a channel to add another.", favcore::MAX_FAVORITES));
-            return;
-        }
-        let _ = self.favs.save(&self.data_dir);
-        // (Twitch is asked about the list as it is now when the tab shows next)
-        self.fav_asked = None;
-        self.rebuild_favorites();
+        let on = !self.favs.contains(&c.id);
+        let f = favcore::Favorite::new(c.id.clone(), c.login.clone(), c.display_name.clone(), c.avatar.clone());
+        self.set_favorite(f, on);
     }
 }

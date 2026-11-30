@@ -35,7 +35,7 @@ impl App {
             Key::Ok if !shown && self.seek.pending.is_none() && self.skip_muted_to().is_some() => self.skip_muted(player),
             Key::Ok => {
                 if let Some(to) = self.seek.commit() {
-                    player.seek(to);
+                    self.seek_to(to, player);
                     self.seek_at = None;
                 } else if !shown {
                     // the first press only shows the overlay
@@ -111,6 +111,17 @@ impl App {
         match k {
             Key::Back if shown => self.overlay_until = Instant::now(),
             Key::Back => self.leave_player(player),
+            // Bolli's live rewind: Left with the overlay hidden, or on the knob, goes back into the broadcast;
+            // Up or Down with it hidden show it with focus on the knob.
+            Key::Left if !shown || self.pl_focus == PlFocus::Knob => {
+                self.show_overlay();
+                self.rewind(player, catalog);
+            }
+            Key::Right if shown && self.pl_focus == PlFocus::Knob => self.show_overlay(),
+            Key::Up | Key::Down if !shown => {
+                self.pl_focus = PlFocus::Knob;
+                self.show_overlay();
+            }
             _ if shown => self.pl_key(k, player, catalog),
             // (hidden: a key only shows the overlay)
             _ => self.show_overlay(),
@@ -138,6 +149,8 @@ impl App {
                 self.screen = Screen::Category;
             }
             Kind::Channel | Kind::Fav => self.open_profile(&card.id, catalog),
+            // (Favorites Previews: the tile's playback goes on full screen)
+            Kind::Video if self.screen == Screen::Favorites && self.preview.as_ref().is_some_and(|p| p.key == card.id) && self.take_preview(player, catalog) => {}
             Kind::Video | Kind::Clip => self.play_card(card, player, catalog),
         }
         self.lift = 0.0;
@@ -151,6 +164,10 @@ impl App {
         player.prepare(&card.id);
         self.noted = None;
         self.vod_q.clear();
+        self.vod_rec = false;
+        self.rw.behind = None;
+        self.rw.start_at = None;
+        self.rw.went_on = 0.0;
         self.playing_kind_live = false;
         self.ask_follow(&card.login, catalog);
         // The gate is asked first (the worker answers in order), the address meanwhile; it plays once the gate is passed.
@@ -171,6 +188,11 @@ impl App {
 
     /// Where the viewer is in a past broadcast, kept on the TV (bolli resume.ts).
     pub(super) fn keep_position(&mut self, player: &Player) {
+        // (a live stream, or one rewound: where in its recording)
+        if self.rw.behind.is_some() || self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream) {
+            self.keep_live(player);
+            return;
+        }
         let Some(c) = self.playing.as_ref().filter(|c| c.kind == Kind::Video) else { return };
         if player.position <= 0.0 {
             return;
@@ -187,10 +209,16 @@ impl App {
     /// A live channel: its session is built at once and the picture waits for Twitch's content gate (bolli player.ts
     /// prefetches the session while the gate shows).
     pub(super) fn play_live(&mut self, login: &str, player: &mut Player, catalog: &Catalog) {
+        // (a stream left at 1080p for a 1440p's break: the next one starts at the quality chosen)
+        if self.stalls.high_off.take().is_some() || self.stalls.high_stay {
+            self.stalls.high_stay = false;
+            player.proxy.set_max_height(self.qpick.or(self.stalls.cap).unwrap_or(1080));
+        }
         player.play(login);
         player.hold = true;
         self.noted = None;
         self.playing_kind_live = true;
+        self.rewind_open(login, catalog);
         self.ask_follow(login, catalog);
         self.gating = Gating::Waiting(login.to_string());
         catalog.ask(Ask::Gate(gate::Kind::Live, login.to_string()));
@@ -272,8 +300,17 @@ impl App {
     }
 
     /// A past broadcast's address for the quality chosen: the best not above it, else its master playlist (Auto).
-    pub(super) fn vod_url(&self) -> String {
-        match self.qpick.and_then(|h| self.vod_q.iter().find(|q| q.1 <= h)) {
+    /// One still recording plays a quality's own playlist through the local proxy, which adds its end (Auto: the
+    /// best).
+    pub(super) fn vod_url(&self, player: &Player) -> String {
+        // (Auto: the best, or under the run's ceiling after stalls)
+        let pick = self.qpick.or(self.stalls.cap).and_then(|h| self.vod_q.iter().find(|q| q.1 <= h));
+        if self.vod_rec {
+            if let Some(q) = pick.or(self.vod_q.first()) {
+                return player.proxy.vod_url(&q.2);
+            }
+        }
+        match pick {
             Some(q) => q.2.clone(),
             None => self.vod_master.clone(),
         }
@@ -332,7 +369,8 @@ impl App {
     pub(super) fn pl_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         self.show_overlay();
         let btns = self.ov_buttons();
-        let knob = self.playing.as_ref().is_some_and(|c| c.kind != Kind::Stream);
+        // (a live stream's track too: its uptime, Left on the knob rewinds)
+        let knob = true;
         let above = if knob { PlFocus::Knob } else { PlFocus::Back };
         if !self.ov_btn_set || !btns.contains(&self.ov_btn) {
             self.ov_btn = btns.first().copied().unwrap_or(OvBtn::Chat);
@@ -351,6 +389,7 @@ impl App {
                 // bolli: the avatar opens the channel's page.
                 let login = self.play_login();
                 self.keep_position(player);
+                self.rw.behind = None;
                 player.stop();
                 self.playing = None;
                 self.open_profile(&login, catalog);
@@ -491,10 +530,10 @@ impl App {
                 let _ = self.prefs.save(&self.data_dir);
                 if let Some(c) = self.playing.clone() {
                     if c.kind == Kind::Stream {
-                        player.proxy.set_max_height(self.qpick.unwrap_or(1080));
+                        player.proxy.set_max_height(self.qpick.or(self.stalls.cap).unwrap_or(1080));
                         player.play(&c.id);
                     } else {
-                        let url = self.vod_url();
+                        let url = self.vod_url(player);
                         let at = player.position;
                         player.play_url(&url, true, at);
                     }
@@ -578,6 +617,9 @@ impl App {
 
     /// What plays cannot play: Twitch's words for why (bolli player.ts failed).
     pub(super) fn show_failure(&mut self, f: Failure, player: &mut Player) {
+        if self.recording_failed(player) {
+            return;
+        }
         player.stop();
         let live = self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
         let name = self.playing_channel();
@@ -600,6 +642,7 @@ impl App {
             unsafe { crate::ffi::SDL_StopTextInput() };
         }
         self.keep_position(player);
+        self.rw.behind = None;
         if !self.give_back_preview(player) {
             player.stop();
         }

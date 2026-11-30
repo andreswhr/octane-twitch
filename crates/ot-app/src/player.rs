@@ -143,6 +143,8 @@ impl Player {
         self.vod = Some((url.to_string(), hls));
         self.start_at = start;
         self.position = start;
+        // (another video's length would cut the start's seek: a preview going from one tile to the next)
+        self.duration = 0.0;
         self.phase = Phase::Loading;
         self.load_sent = None;
         log(&format!("player: video ({}) from {start:.0} s", if hls { "hls" } else { "file" }));

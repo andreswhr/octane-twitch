@@ -3,8 +3,16 @@
 //! clear over it once the picture moves. Watch Live / Watch Latest Video hands the same playback to the full-screen
 //! player, and Back from it hands it back. With Settings' Keep Preview the box moves up beside the shrunk header
 //! while focus is in the rows; without it the header covers it and only its sound goes on (as in Twitch's TV app).
+//!
+//! Settings' Favorites Previews (bolli favorites/grid-preview.ts) plays the same way in a tile of Favorites' Latest
+//! Broadcasts grid: once focus rests on a past broadcast there (after what OK opens was fetched ahead), from where
+//! the viewer stopped in it, at full screen's quality; the tile is cut clear over the picture once it moves, any
+//! move stops it at once, and OK hands it to the player as it is.
 
 use super::*;
+
+/// Where Favorites draws its rows (draw_favorites).
+const FAV_ROW_Y: f32 = 558.0;
 
 /// The box (1920 units) under the header, and raised beside the shrunk header (Keep Preview).
 pub(super) const PV_BOX: (f32, f32, f32, f32) = (1216.0, 188.0, 576.0, 324.0);
@@ -31,6 +39,9 @@ impl App {
     /// What the box should play now: the page's live stream, else its newest video (none with Mature Content
     /// Warning on: Twitch's gate would have to show in the box first, bolli preview.ts gated).
     fn preview_want(&self) -> Option<(String, bool)> {
+        if self.screen == Screen::Favorites {
+            return self.fav_preview_want();
+        }
         if self.screen != Screen::Channel || self.prefs.mature_warning {
             return None;
         }
@@ -43,6 +54,36 @@ impl App {
         }
         self.ch_latest.as_ref().map(|v| (v.id.clone(), false))
     }
+
+    /// Favorites Previews: the past broadcast focus rests on in Latest Broadcasts (none with Mature Content Warning
+    /// on, as the channel page's box: its gate would have to show in the tile).
+    fn fav_preview_want(&self) -> Option<(String, bool)> {
+        if !self.prefs.favorite_previews || self.prefs.mature_warning || self.hold.menu.is_some() || self.hold.moving.is_some() {
+            return None;
+        }
+        let c = self.focused_card().filter(|c| c.kind == Kind::Video)?;
+        let row = self.fav_rows.rows.get(self.fav_rows.row)?;
+        // (rested: what OK opens was asked ahead)
+        let rested = self.rest.2 && self.rest.0 == format!("{:?}:{}:{:?}", self.screen, c.id, c.kind);
+        (is_grid(&row.title) && rested).then(|| (c.id.clone(), false))
+    }
+
+    /// The card of the past broadcast the box plays: the channel page's newest video, or the Favorites tile.
+    fn preview_card(&self, id: &str) -> Option<Card> {
+        let c = if self.screen == Screen::Favorites { self.fav_rows.focused().cloned() } else { self.ch_latest.clone() };
+        c.filter(|c| c.id == id)
+    }
+
+    /// The Favorites tile focus is on, as drawn (not lifted).
+    fn fav_tile_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        let r = &self.fav_rows;
+        let row = r.rows.get(r.row)?;
+        let (w, h) = row.cards.first().map(Self::card_size)?;
+        let col = r.col.get(r.row).copied()?;
+        let shift = r.col_scroll.get(r.row).copied().unwrap_or(0.0);
+        Some((LEFT + col as f32 * (w + GAP) - shift, FAV_ROW_Y + r.row as f32 * ROW_STEP - r.scroll, w, h))
+    }
+
 
     /// Each frame: start, change or stop what the box plays.
     pub(super) fn tick_preview(&mut self, player: &mut Player, catalog: &Catalog) {
@@ -65,6 +106,7 @@ impl App {
                 if live {
                     player.play(&key);
                 } else {
+                    self.vod_rec = false;
                     catalog.ask(Ask::PlayVideo(key.clone()));
                 }
                 crate::log(&format!("preview: {} {key}", if live { "live" } else { "video" }));
@@ -75,6 +117,8 @@ impl App {
             let id = self.preview.as_ref().map(|p| p.key.clone()).unwrap_or_default();
             self.preview_address(&id, &url, hls, player);
         }
+        // (the Favorites tile whose picture moves: drawn cut clear over it)
+        self.fav_pv = self.preview.as_ref().filter(|p| p.started && self.screen == Screen::Favorites && player.phase == Phase::Playing).map(|p| p.key.clone());
         // A stream that ended or failed in the box: the box shows its picture again (no retry here).
         if let Some(p) = self.preview.as_ref().filter(|p| p.started) {
             if matches!(player.phase, Phase::Failed | Phase::Ended) {
@@ -93,9 +137,10 @@ impl App {
         if url.is_empty() {
             return true;
         }
-        let pos = self.ch_latest.as_ref().and_then(|c| c.position);
+        let card = self.preview_card(id);
+        let pos = card.as_ref().and_then(|c| c.position);
         let mut at = vodplay::start_of(&self.resume, id, pos) as f64;
-        if let Some(len) = self.ch_latest.as_ref().map(|c| c.length).filter(|l| *l > 0) {
+        if let Some(len) = card.as_ref().map(|c| c.length).filter(|l| *l > 0) {
             if at + vodplay::RESUME_END_S >= len as f64 {
                 at = 0.0;
             }
@@ -114,8 +159,8 @@ impl App {
         // quality, or the best, itself.
         let url = if !hls {
             url.to_string()
-        } else if self.qpick.is_some() {
-            self.vod_url()
+        } else if self.qpick.is_some() || self.vod_rec {
+            self.vod_url(player)
         } else {
             self.vod_q.first().map(|q| q.2.clone()).unwrap_or_else(|| url.to_string())
         };
@@ -125,8 +170,11 @@ impl App {
 
     /// Where the box's video shows now (None: covered by the shrunk header, or nothing plays there).
     pub(super) fn preview_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        if self.screen != Screen::Channel || self.preview.as_ref().is_none_or(|p| !p.started) {
+        if !matches!(self.screen, Screen::Channel | Screen::Favorites) || self.preview.as_ref().is_none_or(|p| !p.started) {
             return None;
+        }
+        if self.screen == Screen::Favorites {
+            return self.fav_tile_rect();
         }
         if self.ch_in_rows {
             self.prefs.keep_preview.then_some(PV_RAISED)
@@ -137,7 +185,7 @@ impl App {
 
     /// The box's video under the page (or out of sight under the shrunk header: its sound goes on).
     pub(super) fn place_preview(&self) -> bool {
-        if self.screen != Screen::Channel || self.preview.as_ref().is_none_or(|p| !p.started) {
+        if !matches!(self.screen, Screen::Channel | Screen::Favorites) || self.preview.as_ref().is_none_or(|p| !p.started) {
             return false;
         }
         let (x, y, w, h) = self.preview_rect().unwrap_or(PV_BOX);
@@ -159,13 +207,13 @@ impl App {
                 None => return false,
             }
         } else {
-            match self.ch_latest.clone().filter(|c| c.id == p.key) {
+            match self.preview_card(&p.key) {
                 Some(c) => c,
                 None => return false,
             }
         };
         crate::log(&format!("preview: {} taken over", p.key));
-        self.back_to = Screen::Channel;
+        self.back_to = self.screen;
         self.noted = None;
         self.playing_kind_live = p.live;
         let login = if card.login.is_empty() { card.id.clone() } else { card.login.clone() };

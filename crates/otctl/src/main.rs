@@ -84,6 +84,8 @@ fn main() -> Result<()> {
             println!("unfollow {login}: {}", if ok { "unfollowed" } else { "not confirmed" });
         }
         Some("videos") => cmd_videos(&tw, &args)?,
+        // The player's live line and the recording live rewind plays (read-only).
+        Some("liveinfo") => println!("{:?}", ot_core::vod::live_info(&tw, args.get(1).context("liveinfo <login>")?)?),
         Some("clips") => cmd_clips(&tw, &args)?,
         Some("vod") => {
             let id = args.get(1).context("vod <id>")?;
@@ -185,6 +187,9 @@ fn main() -> Result<()> {
         Some("favorites") => cmd_favorites(&tw, &args)?,
         Some("history") => cmd_history(&args)?,
         Some("probe") => probe(&tw, args.get(1).context("probe <login>")?)?,
+        // Issue 1 (read-only): what a re-resolve joins compared with what the session before had handed out, and
+        // where the backup way's edge stands against main's, by the segments' dates.
+        Some("rejoin") => rejoin(&tw, args.get(1).context("rejoin <login>")?)?,
         Some("proxy") => {
             let login = args.get(1).context("proxy <login>")?.clone();
             let port: u16 = arg_after(&args, "--port").and_then(|p| p.parse().ok()).unwrap_or(8089);
@@ -196,6 +201,31 @@ fn main() -> Result<()> {
             proxy(tw, &login, port, height, fake)?;
         }
         Some("quality") => quality_test(tw, args.get(1).context("quality <login>")?)?,
+        // What the signed-in viewer's list adds to the guest's (Twitch's 1440p); no login: the top 30 live channels.
+        Some("high") => {
+            let mut tw = tw;
+            let logins: Vec<String> = match args.get(1) {
+                Some(l) => vec![l.clone()],
+                None => tw.top_streams(30)?.into_iter().map(|s| s.login).collect(),
+            };
+            tw.auth = Some(saved_token()?);
+            let cfg = ot_core::config::Config::default();
+            for login in logins {
+                let guest = tw.live_token(&login, &cfg.main_player_type, &cfg.platform).and_then(|t| tw.get(&tw.live_master_url(&login, &t)));
+                let acct = tw.live_token_as(&login, &cfg.main_player_type, &cfg.platform, false).and_then(|t| {
+                    let u = tw.live_master_url_high(&login, &t);
+                    tw.get(&u).map(|m| (u, m))
+                });
+                match (guest, acct) {
+                    (Ok(g), Ok((u, a))) => {
+                        let extra = ot_core::hls::extra_variants(&ot_core::hls::parse_master(&g, ""), &ot_core::hls::parse_master(&a, &u));
+                        let names: Vec<String> = extra.iter().map(|v| format!("{} {}", v.name, v.codecs)).collect();
+                        println!("{login}: {}", if names.is_empty() { "-".to_string() } else { names.join(", ") });
+                    }
+                    (g, a) => println!("{login}: guest {} account {}", g.is_ok(), a.is_ok()),
+                }
+            }
+        }
         _ => bail!("usage: otctl top [n] | login | following | followed | follow <login> | unfollow <login> | favorites <login1,login2,...> | history <dir> | videos <login> [archive|highlight|upload] | clips <login> [day|week|month|all] | vod <id> | clip <slug> | vodchat <id> [sec] | points <login> | claim <login> | chat <login> [secs] | browse [game] | search <term> | probe <login> | proxy <login> [--port N] [--height H] [--fake-break S:L]"),
     }
     Ok(())
@@ -258,6 +288,38 @@ fn login(tw: &Twitch) -> Result<()> {
             bail!("the code expired");
         }
     }
+}
+
+fn edge(tw: &Twitch, login: &str, player_type: &str, platform: &str) -> Result<Vec<hls::Segment>> {
+    let t = tw.live_token(login, player_type, platform)?;
+    let mu = tw.live_master_url(login, &t);
+    let vs = hls::parse_master(&tw.get(&mu)?, &mu);
+    let v = hls::pick(&vs, 1080).context("no variants")?;
+    Ok(hls::parse_media(&tw.get(&v.uri)?, &v.uri, &tw.cfg.ad_class).segments)
+}
+
+fn rejoin(tw: &Twitch, login: &str) -> Result<()> {
+    let show = |name: &str, s: &[hls::Segment]| {
+        for x in s.iter().rev().take(4).rev() {
+            println!("  {name:8} seq {:>6} {:>5.2}s {} {}", x.seq, x.duration, x.program_date_time.as_deref().unwrap_or("-"), x.title);
+        }
+    };
+    let (pt, pf) = (tw.cfg.main_player_type.clone(), tw.cfg.platform.clone());
+    let a = edge(tw, login, &pt, &pf)?;
+    show("first", &a);
+    let b = edge(tw, login, &pt, &pf)?;
+    show("again", &b);
+    let mut c = ot_core::live::Cursor::default();
+    c.select(a.clone());
+    c.drop_cursor();
+    let joined = c.select(b);
+    let last = a.last().and_then(|s| s.program_date_time.clone()).unwrap_or_default();
+    let repeated = joined.iter().filter(|s| s.program_date_time.as_deref().is_some_and(|d| d <= last.as_str())).count();
+    println!("a re-resolve joins {} segments, {repeated} of them already handed out", joined.len());
+    if let Some(w) = tw.cfg.backup.first() {
+        show("backup", &edge(tw, login, &w.player_type, &w.platform)?);
+    }
+    Ok(())
 }
 
 fn probe(tw: &Twitch, login: &str) -> Result<()> {

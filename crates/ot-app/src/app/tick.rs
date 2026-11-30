@@ -6,6 +6,11 @@ use super::*;
 impl App {
     pub fn tick(&mut self, player: &mut Player, catalog: &Catalog, dt: f32) {
         self.tick_motion(dt);
+        self.hold_tick();
+        self.rest_tick(catalog);
+        self.stall_tick(player);
+        self.high_tick(player);
+        self.rewind_tick(player, catalog);
         self.tick_start(player, catalog);
         self.tick_preview(player, catalog);
         self.tick_retry(catalog);
@@ -61,9 +66,13 @@ impl App {
                 if c.length > 0 && at + vodplay::RESUME_END_S >= c.length as f64 {
                     at = 0.0;
                 }
+                // (a live stream rewound: its recording from just behind live)
+                if let Some(a) = self.rw.start_at.take() {
+                    at = a;
+                }
                 let url = if c.kind == Kind::Video && hls {
                     self.vod_master = url.clone();
-                    self.vod_url()
+                    self.vod_url(player)
                 } else {
                     url
                 };
@@ -167,13 +176,14 @@ impl App {
         if self.seek_at.is_some_and(|t| t.elapsed().as_millis() >= SEEK_SOON_MS) {
             self.seek_at = None;
             if let Some(to) = self.seek.commit() {
-                player.seek(to);
+                self.seek_to(to, player);
             }
         }
         // Watch History notes what plays once its picture moved (bolli player.ts note): a live stream's channel at
         // once, a past broadcast once its length is known, never a clip.
         if player.phase == Phase::Playing {
-            if let Some(c) = self.playing.as_ref().filter(|c| self.noted.as_deref() != Some(c.id.as_str())) {
+            // (a live stream rewound is noted as the channel, not its recording)
+            if let Some(c) = self.playing.as_ref().filter(|c| self.noted.as_deref() != Some(c.id.as_str()) && self.rw.behind.is_none()) {
                 let kind = match c.kind {
                     Kind::Stream => hist::WatchKind::Live,
                     Kind::Video => hist::WatchKind::Vod,
@@ -217,7 +227,9 @@ impl App {
         if Instant::now() >= self.overlay_until {
             self.qmenu = None;
         }
+        let went_on = vod && player.phase == Phase::Ended && self.recording_end(player);
         match player.phase {
+            _ if went_on => {}
             Phase::Ended if vod => {
                 if let Some(c) = &self.playing {
                     let id = c.id.clone();

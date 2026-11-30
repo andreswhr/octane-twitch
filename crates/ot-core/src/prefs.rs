@@ -351,6 +351,9 @@ pub struct Prefs {
     /// On a channel's page, its preview stays in view beside the shrunk header while focus is in the rows (bolli
     /// keep-preview.ts, default `false`).
     pub keep_preview: bool,
+    /// On Favorites' Latest Broadcasts, a past broadcast plays in its tile once focus rests on it (bolli
+    /// favorites/grid-preview.ts, default `false`).
+    pub favorite_previews: bool,
 
     // ---- Chat ----
     /// Open player with chat visible (bolli default: `true`, i.e. `chatHidden = false`).
@@ -396,6 +399,7 @@ impl Default for Prefs {
             mature_warning: false,
             start_dim: true,
             keep_preview: false,
+            favorite_previews: false,
 
             chat_shown: true,
             chat_over: false,
@@ -514,6 +518,7 @@ mod tests {
         assert!(!p.mature_warning);
         assert!(p.start_dim);
         assert!(!p.keep_preview);
+        assert!(!p.favorite_previews);
         assert!(p.chat_shown);
         assert!(!p.chat_over);
         assert_eq!(p.chat_side, ChatSide::Right);

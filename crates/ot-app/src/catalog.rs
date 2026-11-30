@@ -1,7 +1,10 @@
 //! What the screens show, asked on a worker thread: Home's rows (as bolli's home.ts: followed live channels
 //! when signed in, live channels, categories) and a category's live channels.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use ot_core::twitch::{LiveStream, Twitch};
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -37,6 +40,8 @@ pub struct Card {
     pub live: bool,
     /// An offline channel drawn greyed in a stream's place (bolli tiles.ts GHOST: Watch History's ended streams).
     pub ghost: bool,
+    /// The Watch History entry it stands for on a row that offers Remove from History ("": none).
+    pub forget: String,
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +64,10 @@ pub enum Msg {
     Play(String, String, bool),
     /// A past broadcast's stretches Twitch muted for copyrighted audio ((start, end) s).
     Muted(String, Vec<(f64, f64)>),
+    /// Whether a past broadcast still records (its playlist has no end: it plays through the local proxy).
+    Recording(String, bool),
+    /// The player's live line for a channel (login): None when the ask failed, Some(None) when it is offline.
+    LiveInfo(String, Option<Option<ot_core::vod::LiveUpdate>>),
     /// The viewer follows (true) or no longer follows a channel.
     Followed(String, bool),
     /// A past broadcast's qualities from its master playlist (name, height, media playlist), best first.
@@ -73,6 +82,8 @@ pub enum Msg {
     NotInterestedFailed,
     /// Whether the account follows the channel that plays (None: Twitch did not say).
     IsFollowing(String, Option<bool>),
+    /// A channel to add to the favorites (the channel menu's Add to Favorites); None: Twitch did not say who it is.
+    AddFavorite(Option<ot_core::favorites::Favorite>),
     /// Twitch's answer about the favorites asked (None: it failed; the last answer stays).
     Favorites(Option<Vec<ot_core::favorites::FavoriteState>>),
     /// Older past broadcasts of the favorites asked for Latest Broadcasts: what was asked (channel, cursor), what came.
@@ -146,7 +157,31 @@ fn refused(e: &str) -> bool {
     e.contains("gql HTTP 4") || e.contains("gql: no data")
 }
 
+/// An answer asked ahead is kept this long for the ask it stands for (bolli rest.ts fetches ahead; its tokens and
+/// lists are this fresh at most when OK comes).
+const AHEAD_KEEP: Duration = Duration::from_secs(60);
+
+/// The key an ask's answer asked ahead is kept under (None: never asked ahead).
+fn ahead_key(a: &Ask) -> Option<String> {
+    Some(match a {
+        Ask::Channel(l) => format!("c:{l}"),
+        Ask::ChannelRows(l) => format!("r:{l}"),
+        Ask::PlayVideo(id) => format!("v:{id}"),
+        Ask::PlayClip(s) => format!("k:{s}"),
+        Ask::Category(n) => format!("g:{n}"),
+        _ => return None,
+    })
+}
+
+/// An answer to keep: nothing in it failed (a failure is asked again when OK comes).
+fn keepable(msgs: &[Msg]) -> bool {
+    !msgs.iter().any(|m| matches!(m, Msg::ListFailed(..) | Msg::Error(_) | Msg::Failed(..)))
+}
+
 pub enum Ask {
+    /// What an ask would answer, fetched ahead while focus rests on a tile (bolli rest.ts): kept for that ask. The
+    /// number: only the newest of these is fetched (an older one still waiting is dropped).
+    Ahead(u64, Box<Ask>),
     Home,
     Browse,
     Search(String),
@@ -160,11 +195,15 @@ pub enum Ask {
     PlayClip(String),
     /// Twitch's content gate before a playback (bolli player.ts: decided before anything of it plays).
     Gate(ot_core::gate::Kind, String),
+    /// The player's live line, with the broadcast's recording live rewind plays (bolli liveInfo).
+    LiveInfo(String),
     Follow(String, bool),
     /// The channel of what plays (the player's avatar) and, signed in, whether the account follows it.
     IsFollowing(String),
     /// Not interested in this channel (its id): Twitch stops recommending it.
     NotInterested(String),
+    /// Who this login is, to add it to the favorites.
+    AddFavorite(String),
     /// The live states and past broadcasts of these favorites (bolli favorites-feed.ts: the first batch).
     Favorites(Vec<ot_core::favorites::Favorite>),
     /// The next page of these favorites' past broadcasts (channel, cursor) (bolli favorites-latest.ts).
@@ -248,7 +287,12 @@ pub fn feed_card(item: &ot_core::favorites::FeedItem, now_ms: u64) -> Card {
 
 /// A Favorites or Watch History row as cards.
 pub fn feed_row(shelf: &ot_core::favorites::FeedShelf, now_ms: u64) -> Row {
-    Row { title: shelf.title.clone(), cards: shelf.items.iter().map(|i| feed_card(i, now_ms)).collect() }
+    let card = |i: &ot_core::favorites::FeedItem| {
+        let mut c = feed_card(i, now_ms);
+        c.forget = ot_core::history::forget_key(shelf, i).unwrap_or_default();
+        c
+    };
+    Row { title: shelf.title.clone(), cards: shelf.items.iter().map(card).collect() }
 }
 
 pub fn clip_card(c: &ot_core::vod::Clip) -> Card {
@@ -297,36 +341,76 @@ pub fn viewers(n: u64) -> String {
 pub struct Catalog {
     tx: Sender<Ask>,
     pub rx: Receiver<Msg>,
+    ahead: Arc<AtomicU64>,
 }
 
 impl Catalog {
     pub fn start(token: Option<String>) -> Catalog {
         let (tx, ask_rx) = channel::<Ask>();
-        let (msg_tx, rx) = channel::<Msg>();
+        let (main_tx, rx) = channel::<Msg>();
+        let ahead = Arc::new(AtomicU64::new(0));
+        let newest = ahead.clone();
         std::thread::Builder::new()
             .name("ot-catalog".into())
             .spawn(move || {
                 let mut tw = Twitch::new(Default::default(), None);
                 tw.auth = token;
+                let mut kept: std::collections::HashMap<String, (Instant, Vec<Msg>)> = Default::default();
                 for ask in ask_rx {
+                    // Asked ahead: answered into a list kept for the ask itself. The ask: answered from that list.
+                    let (ask, sink) = match ask {
+                        Ask::Ahead(n, inner) => {
+                            let Some(key) = ahead_key(&inner) else { continue };
+                            if n < newest.load(Ordering::Relaxed) || kept.get(&key).is_some_and(|k| k.0.elapsed() < AHEAD_KEEP) {
+                                continue;
+                            }
+                            let (t, r) = channel::<Msg>();
+                            (*inner, Some((key, t, r)))
+                        }
+                        a => {
+                            if let Some((at, msgs)) = ahead_key(&a).and_then(|k| kept.remove(&k)) {
+                                if at.elapsed() < AHEAD_KEEP {
+                                    crate::log(&format!("catalog: {} answered from ahead", ahead_key(&a).unwrap_or_default()));
+                                    for m in msgs {
+                                        let _ = main_tx.send(m);
+                                    }
+                                    continue;
+                                }
+                            }
+                            (a, None)
+                        }
+                    };
+                    let msg_tx = match &sink {
+                        Some((_, t, _)) => t.clone(),
+                        None => main_tx.clone(),
+                    };
                     let list = ListKey::of(&ask);
                     let r = match ask {
                         Ask::SetToken(t) => {
                             tw.auth = t;
                             continue;
                         }
+                        // (an ask ahead inside one: never sent)
+                        Ask::Ahead(..) => continue,
                         Ask::Channel(login) => ot_core::browse::channel(&tw, &login).map(Msg::Channel),
                         Ask::ChannelRows(login) => channel_rows(&tw, &login),
                         Ask::Following => following(&tw).map(Msg::Following),
+                        Ask::LiveInfo(login) => Ok(Msg::LiveInfo(login.clone(), ot_core::vod::live_info(&tw, &login).ok())),
                         // A failure says why (Subscribers Only, Oh bummer…), never the URL: it has the token.
                         Ask::PlayVideo(id) => match play_video(&tw, &id) {
                             Ok((url, master)) => {
                                 // Its qualities first: the player starts at the one chosen.
                                 let vs = ot_core::hls::parse_master(&master, &url).into_iter().filter(|v| v.height > 0).map(|v| (v.name, v.height, v.uri)).collect();
                                 let _ = msg_tx.send(Msg::Variants(id.clone(), vs));
+                                // Its media playlist before the address: one still recording has no end, and the
+                                // TV's player cannot start it anywhere but its edge (it is served with an end).
+                                // (not fetched: not known, the player's own rewind already knows it records)
+                                let (ranges, recording) = muted(&tw, &url, &master);
+                                if let Some(r) = recording {
+                                    let _ = msg_tx.send(Msg::Recording(id.clone(), r));
+                                }
                                 let _ = msg_tx.send(Msg::Play(id.clone(), url.clone(), true));
-                                // Then its muted stretches (after the address: the picture is not kept waiting).
-                                Ok(Msg::Muted(id, muted(&tw, &url, &master)))
+                                Ok(Msg::Muted(id, ranges))
                             }
                             Err((e, f)) => {
                                 crate::log(&format!("catalog: video {id}: {f:?}: {e:#}"));
@@ -423,6 +507,13 @@ impl Catalog {
                             let r = ot_core::follow::is_following(&tw, &login).map_err(|e| crate::log(&format!("catalog: is following {login}: {e:#}"))).ok();
                             Ok(Msg::IsFollowing(login, r))
                         }
+                        Ask::AddFavorite(login) => {
+                            let c = ot_core::favorites::resolve_logins(&tw, std::slice::from_ref(&login))
+                                .map_err(|e| crate::log(&format!("catalog: add favorite {login}: {e:#}")))
+                                .ok()
+                                .and_then(|v| v.into_iter().next());
+                            Ok(Msg::AddFavorite(c))
+                        }
                         Ask::NotInterested(id) => match ot_core::follow::not_interested_channel(&tw, &id) {
                             Ok(()) => continue,
                             Err(e) => {
@@ -440,7 +531,7 @@ impl Catalog {
                         }),
                         Ask::Category(name) => ot_core::browse::category_streams(&tw, &name, 24).map(|v| Msg::Category(name, v.iter().map(stream_card).collect())),
                     };
-                    let r = match list.as_ref().and_then(|_| test_fail()) {
+                    let r = match list.as_ref().filter(|_| sink.is_none()).and_then(|_| test_fail()) {
                         Some(e) => Err(e),
                         None => r,
                     };
@@ -454,14 +545,31 @@ impl Catalog {
                             None => Msg::Error(e),
                         }
                     }));
+                    if let Some((key, t, r)) = sink {
+                        drop((t, msg_tx));
+                        let msgs: Vec<Msg> = r.try_iter().collect();
+                        if keepable(&msgs) {
+                            crate::log(&format!("catalog: {key} asked ahead"));
+                            kept.retain(|_, k| k.0.elapsed() < AHEAD_KEEP);
+                            kept.insert(key, (Instant::now(), msgs));
+                        }
+                    }
                 }
             })
             .unwrap();
-        Catalog { tx, rx }
+        Catalog { tx, rx, ahead }
     }
 
     pub fn ask(&self, a: Ask) {
         let _ = self.tx.send(a);
+    }
+
+    /// Fetches ahead what these asks answer (focus rests on a tile): only the newest call's asks are fetched.
+    pub fn ahead(&self, asks: Vec<Ask>) {
+        let n = self.ahead.fetch_add(1, Ordering::Relaxed) + 1;
+        for a in asks {
+            let _ = self.tx.send(Ask::Ahead(n, Box::new(a)));
+        }
     }
 }
 
@@ -596,9 +704,16 @@ fn play_video(tw: &Twitch, id: &str) -> Result<(String, String), (anyhow::Error,
     }
 }
 
-/// The muted stretches of a past broadcast from its media playlist (every quality has the same timeline).
-fn muted(tw: &Twitch, master_url: &str, master: &str) -> Vec<(f64, f64)> {
+/// The muted stretches of a past broadcast from its media playlist (every quality has the same timeline), and
+/// whether it still records (the playlist has no end yet; None: the playlist did not come).
+fn muted(tw: &Twitch, master_url: &str, master: &str) -> (Vec<(f64, f64)>, Option<bool>) {
     let vs = ot_core::hls::parse_master(master, master_url);
-    let Some(v) = ot_core::hls::pick(&vs, 1080) else { return Vec::new() };
-    tw.get(&v.uri).map(|t| ot_core::hls::muted_ranges(&t)).unwrap_or_default()
+    let Some(v) = ot_core::hls::pick(&vs, 1080) else { return (Vec::new(), None) };
+    match tw.get(&v.uri) {
+        Ok(t) => (ot_core::hls::muted_ranges(&t), Some(!t.contains("#EXT-X-ENDLIST"))),
+        Err(e) => {
+            crate::log(&format!("catalog: a video's playlist: {e:#}"));
+            (Vec::new(), None)
+        }
+    }
 }

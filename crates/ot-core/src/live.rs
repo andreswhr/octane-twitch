@@ -68,11 +68,39 @@ pub struct Upstream {
     pub cursor: Cursor,
     /// When the last new segment arrived (a playlist that stops moving is resolved again).
     last_new: Option<Instant>,
+    /// Signed in, the signed-in viewer's list is asked beside the guest's for Twitch's 1440p (the main upstream).
+    pub high: bool,
+    /// How many of the variants only the account's list has (Twitch's 1440p).
+    pub extra: usize,
+    /// The picked variant as a master declares it (codecs, picture, frame rate): the TV sets its decoder up by it.
+    pub inf: String,
+    /// The picked variant is one only the account's list has (Twitch's 1440p, HEVC).
+    pub playing_high: bool,
+    /// Test hook (issue 1): between these instants the media playlist stays as it was when they began, as a Twitch
+    /// edge that stops moving; at this instant one fetch fails, as the network does.
+    pub fake_stuck: Option<(Instant, Instant)>,
+    stuck_text: Option<String>,
+    pub fake_error: Option<Instant>,
 }
 
 impl Upstream {
     pub fn new(way: Way, max_height: u32) -> Upstream {
-        Upstream { way, max_height, url: None, quality: String::new(), variants: Vec::new(), cursor: Cursor::default(), last_new: None }
+        Upstream {
+            way,
+            max_height,
+            url: None,
+            quality: String::new(),
+            variants: Vec::new(),
+            cursor: Cursor::default(),
+            last_new: None,
+            high: false,
+            extra: 0,
+            inf: String::new(),
+            playing_high: false,
+            fake_stuck: None,
+            stuck_text: None,
+            fake_error: None,
+        }
     }
 
     pub fn resets(&self) -> u32 {
@@ -80,6 +108,38 @@ impl Upstream {
     }
 
     pub fn resolve(&mut self, tw: &Twitch, login: &str) -> anyhow::Result<()> {
+        // (the signed-in viewer's list for Twitch's 1440p, asked at the same time: bolli session.ts HighList)
+        let high = self.high && tw.auth.is_some();
+        let way = self.way.clone();
+        let (vs, extra) = std::thread::scope(|sc| {
+            let account = high.then(|| {
+                sc.spawn(|| -> anyhow::Result<Vec<hls::Variant>> {
+                    let t = tw.live_token_as(login, &way.player_type, &way.platform, false)?;
+                    let url = tw.live_master_url_high(login, &t);
+                    Ok(hls::parse_master(&tw.get(&url)?, &url))
+                })
+            });
+            let guest = self.resolve_guest(tw, login);
+            let account = account.and_then(|h| h.join().ok()).and_then(|r| r.ok()).unwrap_or_default();
+            guest.map(|vs| {
+                let extra = hls::extra_variants(&vs, &account);
+                (hls::merged(&vs, &extra), extra.len())
+            })
+        })?;
+        let v = hls::pick(&vs, self.max_height).ok_or_else(|| anyhow::anyhow!("master without variants"))?;
+        self.playing_high = extra > 0 && v.codecs.starts_with("hev");
+        self.extra = extra;
+        self.inf = format!("BANDWIDTH={},RESOLUTION={}x{},CODECS=\"{}\",FRAME-RATE={:.3}", v.bandwidth.max(1), v.width, v.height, v.codecs, v.fps);
+        self.quality = v.name.clone();
+        self.variants = vs.iter().filter(|v| v.height > 0).map(|v| (v.name.clone(), v.height)).collect();
+        self.url = Some(v.uri.clone());
+        // A new usher session numbers its own segments.
+        self.cursor.drop_cursor();
+        Ok(())
+    }
+
+    /// The guest's master (or the account's for a subscribers-only stream): its variants.
+    fn resolve_guest(&self, tw: &Twitch, login: &str) -> anyhow::Result<Vec<hls::Variant>> {
         let t = tw.live_token(login, &self.way.player_type, &self.way.platform)?;
         let master_url = tw.live_master_url(login, &t);
         let (master_url, master) = match tw.get(&master_url) {
@@ -94,14 +154,7 @@ impl Upstream {
             }
             Err(e) => return Err(e),
         };
-        let vs = hls::parse_master(&master, &master_url);
-        let v = hls::pick(&vs, self.max_height).ok_or_else(|| anyhow::anyhow!("master without variants"))?;
-        self.quality = v.name.clone();
-        self.variants = vs.iter().filter(|v| v.height > 0).map(|v| (v.name.clone(), v.height)).collect();
-        self.url = Some(v.uri.clone());
-        // A new usher session numbers its own segments.
-        self.cursor.drop_cursor();
-        Ok(())
+        Ok(hls::parse_master(&master, &master_url))
     }
 
     /// The segments not handed out before (oldest first). The URL is only asked again on an error or
@@ -115,13 +168,26 @@ impl Upstream {
             self.resolve(tw, login)?;
         }
         let url = self.url.clone().unwrap_or_default();
-        let text = match tw.get(&url) {
+        let now = Instant::now();
+        if self.fake_error.is_some_and(|t| now >= t) {
+            self.fake_error = None;
+            self.url = None;
+            anyhow::bail!("test: a made-up network error");
+        }
+        let stuck = self.fake_stuck.is_some_and(|(a, b)| now >= a && now < b);
+        if !stuck {
+            self.stuck_text = None;
+        }
+        let text = match self.stuck_text.clone().map(Ok).unwrap_or_else(|| tw.get(&url)) {
             Ok(t) => t,
             Err(e) => {
                 self.url = None; // re-resolve next time (expired URL, moved edge)
                 return Err(e);
             }
         };
+        if stuck && self.stuck_text.is_none() {
+            self.stuck_text = Some(text.clone());
+        }
         let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
         let new = self.cursor.select(p.segments);
         if !new.is_empty() || self.last_new.is_none() {
@@ -146,7 +212,8 @@ pub struct LiveSession {
 
 impl LiveSession {
     pub fn new(tw: &Twitch, login: &str, max_height: u32) -> LiveSession {
-        let main = Upstream::new(Way { player_type: tw.cfg.main_player_type.clone(), platform: tw.cfg.platform.clone() }, max_height);
+        let mut main = Upstream::new(Way { player_type: tw.cfg.main_player_type.clone(), platform: tw.cfg.platform.clone() }, max_height);
+        main.high = true;
         let backups = tw.cfg.backup.iter().map(|w| Upstream::new(w.clone(), max_height)).collect();
         LiveSession { login: login.to_lowercase(), main, backups, timeline: Timeline::new(8), backup_at: 0, last_error: None, fake_break: None }
     }

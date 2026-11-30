@@ -116,6 +116,14 @@ impl Twitch {
         format!("{USHER}/api/channel/hls/{}.m3u8?{}", enc(&login.to_lowercase()), q.join("&"))
     }
 
+    /// The master as Twitch's 1440p is listed in it (bolli playback.ts codecs(high)): HEVC among the codecs and no
+    /// width limit. Only a signed-in viewer's token gets the 1440p.
+    pub fn live_master_url_high(&self, login: &str, t: &Token) -> String {
+        let url = self.live_master_url(login, t);
+        let url = url.replace("&max_width=1920", "");
+        url.replace("supported_codecs=h264", &format!("supported_codecs={}", enc("h265,h264")))
+    }
+
     pub fn get(&self, url: &str) -> anyhow::Result<String> {
         http::get_text(&self.agent, url)
     }
@@ -154,6 +162,11 @@ mod tests {
         let id = super::random_id(32);
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+        let tw = super::Twitch::new(Default::default(), None);
+        let t = super::Token { value: "v".into(), signature: "s".into(), player_type: "popout".into() };
+        let high = tw.live_master_url_high("x", &t);
+        assert!(high.contains("supported_codecs=h265%2Ch264") && !high.contains("max_width"));
+        assert!(tw.live_master_url("x", &t).contains("max_width=1920"));
     }
 
     /// Network test: `cargo test -p ot-core -- --ignored`.

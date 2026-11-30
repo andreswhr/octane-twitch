@@ -54,6 +54,7 @@ impl App {
             Set::AdsNotice if flip => self.prefs.ads_notice = !self.prefs.ads_notice,
             Set::StartDim if flip => self.prefs.start_dim = !self.prefs.start_dim,
             Set::KeepPreview if flip => self.prefs.keep_preview = !self.prefs.keep_preview,
+            Set::FavPreviews if flip => self.prefs.favorite_previews = !self.prefs.favorite_previews,
             Set::Chat if k == Key::Ok => {
                 self.chatset_back = Screen::Settings;
                 self.chatset = Some(crate::chatset::ChatSettings::open());
@@ -149,6 +150,12 @@ impl App {
             } else {
                 "On a channel's page, the header covers its live preview while you browse its videos, as in Twitch's TV app.".into()
             }),
+            // bolli settings.ts FAV_PREVIEWS.
+            Set::FavPreviews => ("Favorites Previews", on(self.prefs.favorite_previews), if self.prefs.favorite_previews {
+                "On Favorites, a past broadcast plays in its tile, with sound, once focus rests on it.".into()
+            } else {
+                "Favorites shows pictures only; OK still starts a past broadcast at once.".into()
+            }),
             Set::Chat => ("Live Chat", String::new(), crate::chatset::summary(&self.prefs)),
             // bolli settings.ts HISTORY, CLEAR, LIVE_ROW, ALL_ROW (docs/SETTINGS.md).
             Set::WatchHistory => match self.prefs.history_mode {
@@ -167,11 +174,10 @@ impl App {
             } else {
                 "Favorites leaves the Live Now row out.".into()
             }),
-            // (bolli's Off line goes on "hold OK on a broadcast to manage its channel": this app has no held-OK menu yet)
             Set::AllRow => ("All Favorites Row", on(self.prefs.favorites_all_row), if self.prefs.favorites_all_row {
                 "Favorites shows every favorite in a row, live or not.".into()
             } else {
-                "Favorites leaves the All Favorites row out.".into()
+                "Favorites leaves the All Favorites row out; hold OK on a broadcast to manage its channel.".into()
             }),
             Set::Notices => ("Gift and Raid Notices", on(self.prefs.extra_notices), "Chat shows gift subs and raids too, which Twitch's TV app leaves out.".into()),
             Set::Points => ("Channel Points Bonus", on(self.prefs.claim_points_bonus), if self.prefs.claim_points_bonus { "Signed in, the bonus Twitch offers as you watch a live stream is claimed for you.".into() } else { "The bonus Twitch offers as you watch is left for you to claim elsewhere.".into() }),

@@ -411,6 +411,47 @@ pub fn clips(tw: &Twitch, login: &str, period: ClipPeriod, first: u32) -> anyhow
     parse_clips(&d)
 }
 
+/// What changed on the player's live line (bolli api/channel.ts liveInfo): the stream's id, title, viewers, when it
+/// began, its category, and its recording as it goes (the channel's newest past broadcast still recording: the
+/// stream's own archiveVideo answers a signed-in request with a server error). None: the channel is offline.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LiveUpdate {
+    pub id: String,
+    pub title: String,
+    pub viewers: u64,
+    pub started_at: String,
+    pub game: String,
+    pub archive: Option<crate::history::Recording>,
+}
+
+const LIVE_INFO: &str = "query LiveInfo($login: String!) { user(login: $login) { stream { id title viewersCount createdAt game { id name displayName } } videos(first: 1, type: ARCHIVE, sort: TIME) { edges { node { id createdAt status } } } } }";
+
+pub fn parse_live_info(data: &Value) -> Option<LiveUpdate> {
+    let user = &data["user"];
+    let s = &user["stream"];
+    let id = s["id"].as_str().filter(|v| !v.is_empty())?;
+    let a = &user["videos"]["edges"][0]["node"];
+    let archive = match (a["id"].as_str(), a["createdAt"].as_str(), a["status"].as_str()) {
+        (Some(id), Some(at), Some("RECORDING")) if !id.is_empty() && !at.is_empty() => {
+            Some(crate::history::Recording { id: id.to_string(), created_at: at.to_string() })
+        }
+        _ => None,
+    };
+    Some(LiveUpdate {
+        id: id.to_string(),
+        title: s["title"].as_str().unwrap_or_default().to_string(),
+        viewers: s["viewersCount"].as_u64().unwrap_or(0),
+        started_at: s["createdAt"].as_str().unwrap_or_default().to_string(),
+        game: s["game"]["displayName"].as_str().or(s["game"]["name"].as_str()).unwrap_or_default().to_string(),
+        archive,
+    })
+}
+
+pub fn live_info(tw: &Twitch, login: &str) -> anyhow::Result<Option<LiveUpdate>> {
+    let d = tw.gql(LIVE_INFO, json!({ "login": login }), tw.auth.is_none())?;
+    Ok(parse_live_info(&d))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,5 +512,18 @@ mod tests {
         assert!(list[0].views > 0);
         assert!(list[0].duration_seconds > 0);
         assert!(list[0].thumbnail.contains("320x180") || list[0].thumbnail.starts_with("https://"));
+    }
+
+    #[test]
+    fn live_info_recording_only_while_it_records() {
+        let d = json!({ "user": { "stream": { "id": "5", "title": "t", "viewersCount": 7, "createdAt": "2026-11-29T10:00:00Z", "game": { "name": "dota", "displayName": "Dota 2" } },
+            "videos": { "edges": [ { "node": { "id": "99", "createdAt": "2026-11-29T10:00:05Z", "status": "RECORDING" } } ] } } });
+        let u = parse_live_info(&d).unwrap();
+        assert_eq!(u.game, "Dota 2");
+        assert_eq!(u.archive.as_ref().map(|a| a.id.as_str()), Some("99"));
+        let mut d2 = d.clone();
+        d2["user"]["videos"]["edges"][0]["node"]["status"] = json!("RECORDED");
+        assert!(parse_live_info(&d2).unwrap().archive.is_none());
+        assert!(parse_live_info(&json!({ "user": { "stream": null } })).is_none());
     }
 }

@@ -506,7 +506,22 @@ impl App {
             }
             if frow {
                 if let Some(c) = r.cards.get(col) {
-                    self.draw_card(g, t, img, c, LEFT + col as f32 * (w + GAP) - shift, y, w, h, true);
+                    // (a favorite being moved stands lifted above the others)
+                    let y = if which == 4 && self.moving_row() == Some(ri) { y - 14.0 } else { y };
+                    let x = LEFT + col as f32 * (w + GAP) - shift;
+                    if which == 4 && self.fav_pv.as_deref() == Some(c.id.as_str()) {
+                        // Favorites Previews (bolli grid-preview.ts): the tile without its lift, cut clear over the
+                        // picture moving under the page, its focus frame kept.
+                        g.shadow(x, y + 12.0, w, h, 16.0, 28.0, rgba(0, 0, 0, 140));
+                        g.punch(x, y, w, h);
+                        g.ring(x - 4.0, y - 4.0, w + 8.0, h + 8.0, 20.0, 3.0, acc.acc2);
+                        let title = t.fit(&c.title, 23, Weight::Bold, w);
+                        t.draw(g, &title, x, y + h + 16.0, 23, Weight::Bold, acc.acc2);
+                        let sub = t.fit(&format!("{}  •  {}", c.subtitle, c.date), 21, Weight::Regular, w);
+                        t.draw(g, &sub, x, y + h + 49.0, 21, Weight::Regular, MUTED);
+                    } else {
+                        self.draw_card(g, t, img, c, x, y, w, h, true);
+                    }
                 }
             }
         }
@@ -562,7 +577,7 @@ impl App {
                 t.draw_centered(g, "Loading…", W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
                 t.draw_centered(g, "No favorites yet", W / 2.0, 520.0, 44, Weight::Bold, TEXT);
-                t.draw_centered(g, "Use the Favorite button on a channel's page.", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
+                t.draw_centered(g, "Hold OK on a channel, or use the star on its page.", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
             }
         } else {
             self.draw_rows(g, t, img, &self.fav_rows, !self.in_menu, 558.0, 466.0);
