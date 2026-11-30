@@ -122,10 +122,12 @@ impl Timeline {
         for s in &lives {
             self.append(s, Source::Main);
         }
-        if ads > 0 && lives.is_empty() {
+        // (main with nothing new during a break: still the break, and the backup's segments are its picture; the
+        // backup's cursor has moved past them, so dropping them here would lose them: issue 1)
+        if (ads > 0 && lives.is_empty()) || (main_new.is_empty() && self.in_break) {
             self.in_break = true;
             let clean: Vec<&Segment> = backup_new.iter().filter(|s| !s.is_ad(live_title)).collect();
-            if clean.is_empty() {
+            if clean.is_empty() && ads > 0 {
                 self.stats.starved += 1;
             }
             for s in clean {
@@ -219,6 +221,24 @@ mod tests {
         t.push(&[seg(1, "Amazon|1", "ad")], &[seg(9, "Amazon|1", "ad")], "live");
         assert_eq!(t.stats.starved, 1);
         assert_eq!(t.sketch(), "M");
+    }
+
+    #[test]
+    fn a_break_keeps_the_backup_when_main_brings_nothing() {
+        let mut t = Timeline::new(8);
+        t.push(&[seg(0, "Amazon|1", "ad")], &[seg(50, "live", "b")], "live");
+        // Main's playlist did not move this refresh: the backup's segment is still the break's picture.
+        t.push(&[], &[seg(51, "live", "b")], "live");
+        t.push(&[], &[seg(52, "live", "b")], "live");
+        t.push(&[seg(1, "Amazon|1", "ad")], &[seg(53, "live", "b")], "live");
+        assert!(t.in_break());
+        assert_eq!(t.sketch(), "bbbb");
+        assert_eq!(t.stats.starved, 0);
+        // Out of the break, an empty main adds nothing (the backup is only polled to stay warm).
+        t.push(&[seg(2, "live", "m")], &[seg(54, "live", "b")], "live");
+        t.push(&[], &[seg(55, "live", "b")], "live");
+        assert!(!t.in_break());
+        assert_eq!(t.sketch(), "bbbb|M");
     }
 
     #[test]
