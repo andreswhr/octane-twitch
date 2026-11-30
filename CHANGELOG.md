@@ -4,6 +4,13 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.2.1]
+
+- Fix: during a skipped ad break, the picture could freeze (with the Ad-free badge on) while chat kept going.
+  When Twitch's main playlist did not move for a moment, the live proxy dropped the ad-free copy's segments
+  instead of passing them on (issue #1).
+- Tested on webOS 10.3 only.
+
 ## [0.2.0]
 
 - Live rewind: Left on a live stream goes back into the broadcast's recording, with its seek bar and chat replay;
