@@ -304,6 +304,30 @@ impl EmoteDisplay {
 /// Allowed `chat_fade_secs` values (`chat/prefs.ts` `chatFade`: `0` = stay).
 pub const CHAT_FADE_VALUES: &[u16] = &[0, 15, 30, 60];
 
+/// Settings' Accent Color (Stremio Origin `ACCENT_OPTS`): the stored key and its name. The first follows the
+/// artwork in focus; the rest are Stremio Origin's fixed colours, in its order (round the wheel, then graphite).
+pub const ACCENTS: &[(&str, &str)] = &[
+    ("dynamic", "From the artwork"),
+    ("purple", "Purple"),
+    ("violet", "Violet"),
+    ("fuchsia", "Fuchsia"),
+    ("pink", "Pink"),
+    ("rose", "Rose"),
+    ("red", "Red"),
+    ("orange", "Orange"),
+    ("amber", "Amber"),
+    ("gold", "Gold"),
+    ("lime", "Lime"),
+    ("green", "Green"),
+    ("emerald", "Emerald"),
+    ("teal", "Teal"),
+    ("cyan", "Cyan"),
+    ("sky", "Sky"),
+    ("blue", "Blue"),
+    ("indigo", "Indigo"),
+    ("graphite", "Graphite"),
+];
+
 /// All persisted user preferences for `octane-twitch` (`data/prefs.json`), with bolli-twitch's
 /// exact default values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,6 +336,8 @@ pub struct Prefs {
     // ---- General ----
     pub start_page: StartPage,
     pub history_mode: HistoryMode,
+    /// A key of [`ACCENTS`]: `"dynamic"` or one fixed colour.
+    pub accent: String,
 
     // ---- Playback ----
     /// Remembered starting quality (`None` = Auto).
@@ -320,6 +346,14 @@ pub struct Prefs {
     pub ads_notice: bool,
     /// Show mature-content warning before playing mature channels (bolli default: `false`, i.e. `skipGate = true`).
     pub mature_warning: bool,
+    /// A player opens with its overlay over a dimmed picture for a moment (bolli start-dim.ts, default `true`).
+    pub start_dim: bool,
+    /// On a channel's page, its preview stays in view beside the shrunk header while focus is in the rows (bolli
+    /// keep-preview.ts, default `false`).
+    pub keep_preview: bool,
+    /// On Favorites' Latest Broadcasts, a past broadcast plays in its tile once focus rests on it (bolli
+    /// favorites/grid-preview.ts, default `false`).
+    pub favorite_previews: bool,
 
     // ---- Chat ----
     /// Open player with chat visible (bolli default: `true`, i.e. `chatHidden = false`).
@@ -358,10 +392,14 @@ impl Default for Prefs {
         Self {
             start_page: StartPage::Home,
             history_mode: HistoryMode::Favorites,
+            accent: "dynamic".into(),
 
             remembered_quality: None,
             ads_notice: true,
             mature_warning: false,
+            start_dim: true,
+            keep_preview: false,
+            favorite_previews: false,
 
             chat_shown: true,
             chat_over: false,
@@ -419,7 +457,23 @@ impl Prefs {
         crate::favorites::atomic_write_json(dir, FILE_NAME, &clean)
     }
 
+    /// Index of [`Prefs::accent`] in [`ACCENTS`] (0, dynamic, for an unknown key).
+    pub fn accent_index(&self) -> usize {
+        ACCENTS.iter().position(|(k, _)| *k == self.accent).unwrap_or(0)
+    }
+
+    /// Moves Accent Color one choice back or on, round the list.
+    pub fn step_accent(&mut self, delta: isize) {
+        let n = ACCENTS.len() as isize;
+        let i = (self.accent_index() as isize + delta).rem_euclid(n);
+        self.accent = ACCENTS[i as usize].0.into();
+    }
+
     fn sanitize(&mut self) {
+        let i = self.accent_index();
+        if ACCENTS[i].0 != self.accent {
+            self.accent = ACCENTS[0].0.into();
+        }
         if !CHAT_FADE_VALUES.contains(&self.chat_fade_secs) {
             self.chat_fade_secs = 0;
         }
@@ -462,6 +516,9 @@ mod tests {
         assert_eq!(p.remembered_quality, None);
         assert!(p.ads_notice);
         assert!(!p.mature_warning);
+        assert!(p.start_dim);
+        assert!(!p.keep_preview);
+        assert!(!p.favorite_previews);
         assert!(p.chat_shown);
         assert!(!p.chat_over);
         assert_eq!(p.chat_side, ChatSide::Right);
@@ -484,6 +541,26 @@ mod tests {
         assert!(!p.claim_points_bonus);
         assert!(p.favorites_live_row);
         assert!(p.favorites_all_row);
+        assert_eq!(p.accent, "dynamic");
+    }
+
+    #[test]
+    fn accent_steps_round_and_unknown_falls_back() {
+        let mut p = Prefs::default();
+        p.step_accent(-1);
+        assert_eq!(p.accent, "graphite");
+        p.step_accent(1);
+        assert_eq!(p.accent, "dynamic");
+        p.step_accent(2);
+        assert_eq!(p.accent, "violet");
+
+        let dir = temp_dir("accent");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(Prefs::path(&dir), r#"{"accent":"neon"}"#).unwrap();
+        assert_eq!(Prefs::load(&dir).accent, "dynamic");
+        fs::write(Prefs::path(&dir), r#"{"accent":"teal"}"#).unwrap();
+        assert_eq!(Prefs::load(&dir).accent, "teal");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

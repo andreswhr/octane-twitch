@@ -226,6 +226,8 @@ pub struct ChatSettings {
     sent: usize,
     next: Instant,
     shine: Option<(usize, Instant)>,
+    /// The rows' boxes as last drawn (the Magic Remote's pointer).
+    rows_at: Vec<(f32, f32, f32, f32, usize)>,
 }
 
 impl ChatSettings {
@@ -234,7 +236,7 @@ impl ChatSettings {
         for n in 0..EXAMPLES_FIRST {
             example.push_example(n);
         }
-        ChatSettings { at: 0, arranging: None, example, sent: EXAMPLES_FIRST, next: Instant::now() + Duration::from_millis(EXAMPLE_MS), shine: None }
+        ChatSettings { at: 0, arranging: None, example, sent: EXAMPLES_FIRST, next: Instant::now() + Duration::from_millis(EXAMPLE_MS), shine: None, rows_at: Vec::new() }
     }
 
     /// The next example line every EXAMPLE_MS.
@@ -256,6 +258,21 @@ impl ChatSettings {
             i += by;
         }
         self.at
+    }
+
+    /// The Magic Remote's pointer at (x, y): focus on the row under it (none while moving or resizing); true when
+    /// it is on one.
+    pub fn point(&mut self, x: f32, y: f32) -> bool {
+        if self.arranging.is_some() {
+            return false;
+        }
+        match self.rows_at.iter().find(|r| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3) {
+            Some(r) => {
+                self.at = r.4;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn key(&mut self, k: Key, p: &mut Prefs) -> Done {
@@ -386,7 +403,9 @@ impl ChatSettings {
         g.rrect(px, py, pw, ph, 24.0, rgba(14, 14, 18, 200));
         t.draw(g, "Chat Settings", px + 36.0, py + 30.0, 34, Weight::Bold, rgba(239, 239, 241, 255));
         let mut y = py + 100.0;
+        self.rows_at.clear();
         for &i in &rows {
+            self.rows_at.push((px + 16.0, y, pw - 32.0, rh - 6.0, i));
             let s = ALL[i];
             let focused = i == self.at;
             if focused {

@@ -748,6 +748,16 @@ impl Gfx {
         self.vtx.extend_from_slice(&[v[0], v[1], v[2], v[0], v[2], v[3]]);
     }
 
+    /// Clears (x, y, w, h) to alpha 0: the video plane shows through there (the channel page's preview box).
+    pub fn punch(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.clip_push(x, y, w, h);
+        unsafe {
+            glClearColor(0.0, 0.0, 0.0, 0.0);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        self.clip_pop();
+    }
+
     pub fn clip_push(&mut self, x: f32, y: f32, w: f32, h: f32) {
         self.flush();
         self.clips.push([x, y, w, h]);

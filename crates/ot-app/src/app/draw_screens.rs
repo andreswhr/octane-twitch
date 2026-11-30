@@ -42,12 +42,19 @@ impl App {
 
     /// Updates dynamic cover-art palette, crossfade state, and bakes the blurred Liquid Glass backdrop FBO.
     pub(super) fn sync_theme_and_glass(&mut self, g: &mut Gfx, img: &mut Images) {
+        // Settings' fixed Accent Color (Stremio Origin `fixed_accent`) holds on every screen.
+        let fixed = self.prefs.accent_index();
+        if fixed > 0 {
+            self.accent.set_target(Accent::fixed(fixed - 1));
+        }
         if self.screen == Screen::Player {
             return;
         }
         let (hero_url, pal_url) = self.active_art();
-        // 1. Update dynamic cover-art accent.
-        if let Some(pu) = &pal_url {
+        // 1. Update dynamic cover-art accent (Settings' fixed one is held above, players included).
+        if fixed > 0 {
+            // (fixed: the artwork's colours are not looked at)
+        } else if let Some(pu) = &pal_url {
             let _ = img.get(pu);
             if let Some(pal) = img.palette(pu) {
                 if let Some(acc) = Accent::from_palette(pal) {
@@ -55,7 +62,7 @@ impl App {
                 }
             }
         } else if matches!(self.screen, Screen::SignIn | Screen::Profile | Screen::Search) {
-            self.accent.set_target(Accent::twitch_default());
+            self.accent.set_target(Accent::base());
         }
 
         // 2. Smooth hero backdrop crossfade (never snap to black while loading the next image).
@@ -473,7 +480,9 @@ impl App {
             }
             let frow = focus && rows.row == ri;
             let title_col = if frow { TEXT } else { rgba(220, 220, 232, 190) };
-            if frow {
+            if r.title.starts_with(super::GRID_MARK) {
+                // (a grid's row under its first: no title)
+            } else if frow {
                 g.rrect(LEFT, y - 48.0, 5.0, 26.0, 2.5, acc.acc2);
                 t.draw(g, &r.title, LEFT + 16.0, y - 54.0, 30, Weight::Bold, title_col);
             } else {
@@ -497,7 +506,22 @@ impl App {
             }
             if frow {
                 if let Some(c) = r.cards.get(col) {
-                    self.draw_card(g, t, img, c, LEFT + col as f32 * (w + GAP) - shift, y, w, h, true);
+                    // (a favorite being moved stands lifted above the others)
+                    let y = if which == 4 && self.moving_row() == Some(ri) { y - 14.0 } else { y };
+                    let x = LEFT + col as f32 * (w + GAP) - shift;
+                    if which == 4 && self.fav_pv.as_deref() == Some(c.id.as_str()) {
+                        // Favorites Previews (bolli grid-preview.ts): the tile without its lift, cut clear over the
+                        // picture moving under the page, its focus frame kept.
+                        g.shadow(x, y + 12.0, w, h, 16.0, 28.0, rgba(0, 0, 0, 140));
+                        g.punch(x, y, w, h);
+                        g.ring(x - 4.0, y - 4.0, w + 8.0, h + 8.0, 20.0, 3.0, acc.acc2);
+                        let title = t.fit(&c.title, 23, Weight::Bold, w);
+                        t.draw(g, &title, x, y + h + 16.0, 23, Weight::Bold, acc.acc2);
+                        let sub = t.fit(&format!("{}  •  {}", c.subtitle, c.date), 21, Weight::Regular, w);
+                        t.draw(g, &sub, x, y + h + 49.0, 21, Weight::Regular, MUTED);
+                    } else {
+                        self.draw_card(g, t, img, c, x, y, w, h, true);
+                    }
                 }
             }
         }
@@ -509,7 +533,9 @@ impl App {
         if let Some(c) = self.home.focused().cloned() {
             self.draw_hero_text(g, t, &c, 152.0);
         }
-        if self.home.rows.is_empty() {
+        if self.home.rows.is_empty() && self.failed_shown() {
+            self.draw_failed(g, t, 520.0);
+        } else if self.home.rows.is_empty() {
             let msg = if self.loading { "Loading…".to_string() } else { self.error.clone().unwrap_or_else(|| "Nothing to show".into()) };
             t.draw_centered(g, &msg, W / 2.0, 600.0, 32, Weight::Regular, MUTED);
         } else {
@@ -525,7 +551,9 @@ impl App {
             self.draw_hero_text(g, t, &c, 152.0);
         }
         if self.following.rows.is_empty() {
-            if self.loading {
+            if self.failed_shown() {
+                self.draw_failed(g, t, 520.0);
+            } else if self.loading {
                 t.draw_centered(g, "Loading…", W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
                 t.draw_centered(g, "Follow your favorites!", W / 2.0, 520.0, 44, Weight::Bold, TEXT);
@@ -549,7 +577,7 @@ impl App {
                 t.draw_centered(g, "Loading…", W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
                 t.draw_centered(g, "No favorites yet", W / 2.0, 520.0, 44, Weight::Bold, TEXT);
-                t.draw_centered(g, "Use the Favorite button on a channel's page.", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
+                t.draw_centered(g, "Hold OK on a channel, or use the star on its page.", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
             }
         } else {
             self.draw_rows(g, t, img, &self.fav_rows, !self.in_menu, 558.0, 466.0);
@@ -620,6 +648,10 @@ impl App {
         self.orbs.draw(g, 0.88, &self.accent.cur);
         if self.browse.is_empty() {
             self.draw_menu(g, t);
+            if self.failed_shown() {
+                self.draw_failed(g, t, 480.0);
+                return;
+            }
             t.draw_centered(g, if self.loading { "Loading…" } else { "Nothing to show" }, W / 2.0, 500.0, 32, Weight::Regular, MUTED);
             return;
         }
@@ -667,6 +699,10 @@ impl App {
         g.circle(LEFT + 5.0, 186.0, 4.5, acc.acc2);
         t.draw(g, "Live channels", LEFT + 18.0, 172.0, 25, Weight::Bold, MUTED);
 
+        if self.cat_cards.is_empty() && self.failed_shown() {
+            self.draw_failed(g, t, 500.0);
+            return;
+        }
         if self.cat_cards.is_empty() {
             t.draw_centered(g, if self.loading { "Loading…" } else { "No live channels" }, W / 2.0, 540.0, 32, Weight::Regular, MUTED);
             return;
@@ -695,12 +731,39 @@ impl App {
         g.clip_pop();
     }
 
-    pub(super) fn draw_channel(&self, g: &mut Gfx, t: &mut Text, img: &mut Images) {
+    /// The channel page's preview box (bolli preview.ts): its picture until the video moves, then cut clear over it;
+    /// LIVE in its corner for a live stream.
+    fn draw_preview_box(&self, g: &mut Gfx, t: &mut Text, img: &mut Images, (px, py, pw, ph): (f32, f32, f32, f32), moving: bool) {
+        let Some(c) = &self.channel else { return };
+        g.shadow(px, py + 12.0, pw, ph, 18.0, 28.0, rgba(0, 0, 0, 140));
+        if moving {
+            g.punch(px, py, pw, ph);
+        } else {
+            let thumb = c.live.as_ref().map(|s| catalog::stream_card(s).image).or_else(|| self.ch_latest.as_ref().map(|v| v.image.clone())).unwrap_or_default();
+            match img.get(&thumb) {
+                Some(tex) => g.image(tex, px, py, pw, ph, 18.0, 0xffffffff),
+                None => g.rrect(px, py, pw, ph, 18.0, rgba(255, 255, 255, 16)),
+            }
+        }
+        g.ring(px, py, pw, ph, 18.0, 1.5, rgba(255, 255, 255, 45));
+        if let Some(s) = &c.live {
+            let lw = t.measure("LIVE", 20, Weight::Bold) + 24.0;
+            g.rrect(px + 14.0, py + 14.0, lw, 32.0, 6.0, LIVE);
+            t.draw(g, "LIVE", px + 26.0, py + 18.0, 20, Weight::Bold, TEXT);
+            let v = catalog::viewers(s.viewers);
+            let vw = t.measure(&v, 20, Weight::Bold) + 24.0;
+            g.rrect(px + 14.0, py + ph - 46.0, vw, 32.0, 6.0, rgba(0, 0, 0, 170));
+            t.draw(g, &v, px + 26.0, py + ph - 42.0, 20, Weight::Bold, TEXT);
+        }
+    }
+
+    pub(super) fn draw_channel(&self, g: &mut Gfx, t: &mut Text, img: &mut Images, moving: bool) {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.draw_backdrop(g, img, true, 0.80);
         // Focus in the rows: the header gives way to them (bolli channel.ts), the rows move up.
         let up = ((900.0 - self.ch_rows_y) / 540.0).clamp(0.0, 1.0);
+        let raised = self.preview_rect().filter(|_| self.ch_in_rows);
         if up > 0.5 {
             if let Some(c) = &self.channel {
                 glass::lglass_liquid(g, btex, 56.0, 34.0, 174.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
@@ -710,11 +773,18 @@ impl App {
                 }
                 t.draw(g, &c.display_name, LEFT + 112.0, 128.0, 44, Weight::Bold, TEXT);
                 if let Some(f) = self.ch_rows.focused() {
-                    let line = t.fit(&f.title, 26, Weight::Regular, 1500.0);
+                    let room = if raised.is_some() { super::preview::PV_RAISED.0 - 32.0 - LEFT - 112.0 } else { 1500.0 };
+                    let line = t.fit(&f.title, 26, Weight::Regular, room);
                     t.draw(g, &line, LEFT + 112.0, 184.0, 26, Weight::Regular, MUTED);
                 }
             }
-            self.draw_rows(g, t, img, &self.ch_rows, true, self.ch_rows_y, 230.0);
+            // Keep Preview: the rows go under the raised box (cut at its end), the box clear over its video.
+            if let Some(b) = raised {
+                self.draw_rows(g, t, img, &self.ch_rows, true, self.ch_rows_y, b.1 + b.3 + 24.0);
+                self.draw_preview_box(g, t, img, b, moving);
+            } else {
+                self.draw_rows(g, t, img, &self.ch_rows, true, self.ch_rows_y, 230.0);
+            }
             return;
         }
 
@@ -722,6 +792,10 @@ impl App {
         t.draw_centered(g, "‹  Go Back", 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
 
         let Some(c) = &self.channel else {
+            if self.failed_shown() {
+                self.draw_failed(g, t, 460.0);
+                return;
+            }
             t.draw_centered(g, "Loading…", W / 2.0, 500.0, 32, Weight::Regular, MUTED);
             return;
         };
@@ -763,14 +837,8 @@ impl App {
             }
         }
 
-        let (px, py, pw, ph) = (1216.0, 188.0, 576.0, 324.0);
-        let thumb = c.live.as_ref().map(|s| catalog::stream_card(s).image).or_else(|| self.ch_latest.as_ref().map(|v| v.image.clone())).unwrap_or_default();
-        g.shadow(px, py + 12.0, pw, ph, 18.0, 28.0, rgba(0, 0, 0, 140));
-        match img.get(&thumb) {
-            Some(tex) => g.image(tex, px, py, pw, ph, 18.0, 0xffffffff),
-            None => g.rrect(px, py, pw, ph, 18.0, rgba(255, 255, 255, 16)),
-        }
-        g.ring(px, py, pw, ph, 18.0, 1.5, rgba(255, 255, 255, 45));
+        let (px, py, pw, ph) = super::preview::PV_BOX;
+        self.draw_preview_box(g, t, img, (px, py, pw, ph), moving);
 
         // The buttons: Follow (signed in) and Watch, the focused one lit.
         let btns = self.ch_buttons();

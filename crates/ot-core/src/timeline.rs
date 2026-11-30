@@ -7,6 +7,11 @@
 //! media / discontinuity sequence numbers are ours and only move forward, so the player sees one
 //! well-formed live playlist. Measured on webOS 10.3 (OLED55C5): the TV's player crosses such a switch
 //! (360p30 backup -> 1080p60 main) with no buffering event.
+//!
+//! A segment is never handed out twice: one dated no later than the last one appended is dropped. A re-resolve
+//! joins a new usher session at its edge, and two of the three segments it joins with were already played (the
+//! same picture, same date, measured 30-11); the backup and main ways carry the same dates, so a switch between
+//! them overlaps the same way. Without this the TV plays those seconds again (issue 1: a short stretch replayed).
 
 use crate::hls::Segment;
 
@@ -33,6 +38,8 @@ pub struct Stats {
     /// Refreshes during a break in which no clean segment was available (the player waits).
     pub starved: u64,
     pub breaks: u64,
+    /// Segments dropped because their picture was handed out already (a rejoin, a switch of way).
+    pub repeats: u64,
 }
 
 pub struct Timeline {
@@ -42,12 +49,18 @@ pub struct Timeline {
     disc_seq: u64,
     last: Option<(Source, Option<String>)>,
     in_break: bool,
+    /// When the last segment appended began (its program date, ms; 0: unknown).
+    last_at: u64,
+    /// A dropped repeat began a discontinuity: the next segment appended carries it.
+    disc_pending: bool,
+    /// Test hook (issue 1): repeats are appended as 0.1.0 did.
+    pub allow_repeats: bool,
     pub stats: Stats,
 }
 
 impl Timeline {
     pub fn new(window: usize) -> Timeline {
-        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, last: None, in_break: false, stats: Stats::default() }
+        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, last: None, in_break: false, last_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
     }
 
     pub fn in_break(&self) -> bool {
@@ -64,9 +77,22 @@ impl Timeline {
     }
 
     fn append(&mut self, s: &Segment, src: Source) {
+        let at = s.program_date_time.as_deref().map(|d| crate::favorites::parse_iso_ms(d.trim_start_matches("#EXT-X-PROGRAM-DATE-TIME:"))).unwrap_or(0);
+        if at > 0 && self.last_at > 0 && at <= self.last_at {
+            self.stats.repeats += 1;
+            // (the test hook keeps it, as 0.1.0 did: counted only)
+            if !self.allow_repeats {
+                self.disc_pending |= src == Source::Main && s.discontinuity;
+                return;
+            }
+        }
+        if at > self.last_at {
+            self.last_at = at;
+        }
+        let pending = std::mem::take(&mut self.disc_pending);
         let disc = match &self.last {
             None => false,
-            Some((ls, lm)) => *ls != src || *lm != s.map || (src == Source::Main && s.discontinuity),
+            Some((ls, lm)) => *ls != src || *lm != s.map || (src == Source::Main && s.discontinuity) || pending,
         };
         self.segs.push(OutSeg { uri: s.uri.clone(), duration: s.duration, map: s.map.clone(), discontinuity: disc, source: src });
         self.last = Some((src, s.map.clone()));
@@ -193,5 +219,26 @@ mod tests {
         t.push(&[seg(1, "Amazon|1", "ad")], &[seg(9, "Amazon|1", "ad")], "live");
         assert_eq!(t.stats.starved, 1);
         assert_eq!(t.sketch(), "M");
+    }
+
+    #[test]
+    fn a_rejoin_does_not_hand_out_a_segment_twice() {
+        let dated = |seq: u64, sec: u64| Segment {
+            program_date_time: Some(format!("#EXT-X-PROGRAM-DATE-TIME:2026-11-29T23:12:{sec:02}.296Z")),
+            ..seg(seq, "live", "")
+        };
+        let mut t = Timeline::new(8);
+        t.push(&[dated(10, 23), dated(11, 25), dated(12, 27)], &[], "live");
+        // A re-resolve joins the new session's edge: two of its three segments were handed out already.
+        let mut again = vec![dated(11, 25), dated(12, 27), dated(13, 29)];
+        again[0].discontinuity = true;
+        t.push(&again, &[], "live");
+        assert_eq!(t.segments().iter().map(|s| s.uri.as_str()).collect::<Vec<_>>(), ["https://c//10.mp4", "https://c//11.mp4", "https://c//12.mp4", "https://c//13.mp4"]);
+        assert_eq!(t.stats.repeats, 2);
+        // (the rejoin's discontinuity moves to the first segment kept)
+        assert!(t.segments()[3].discontinuity);
+        // Undated segments are never dropped.
+        t.push(&[seg(14, "live", "")], &[], "live");
+        assert_eq!(t.segments().len(), 5);
     }
 }

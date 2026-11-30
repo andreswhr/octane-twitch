@@ -8,6 +8,7 @@ pub const SDL_WINDOW_OPENGL: u32 = 0x2;
 pub const SDL_WINDOW_FULLSCREEN: u32 = 0x1;
 pub const SDL_QUIT: u32 = 0x100;
 pub const SDL_KEYDOWN: u32 = 0x300;
+pub const SDL_KEYUP: u32 = 0x301;
 pub const SDL_TEXTINPUT: u32 = 0x303;
 pub const SDL_MOUSEMOTION: u32 = 0x400;
 pub const SDL_MOUSEBUTTONDOWN: u32 = 0x401;

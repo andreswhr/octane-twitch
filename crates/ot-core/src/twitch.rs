@@ -92,8 +92,13 @@ impl Twitch {
     /// A live playback token as `player_type` / `platform`, asked as a guest (a signed-in token
     /// carried stitched ads in every player type, per bolli-twitch).
     pub fn live_token(&self, login: &str, player_type: &str, platform: &str) -> anyhow::Result<Token> {
+        self.live_token_as(login, player_type, platform, true)
+    }
+
+    /// `as_guest` false: with the account (a subscribers-only stream, bolli session.ts asks it again signed in).
+    pub fn live_token_as(&self, login: &str, player_type: &str, platform: &str, as_guest: bool) -> anyhow::Result<Token> {
         let q = "query($id: String!, $platform: String!, $playerType: String!) { streamPlaybackAccessToken(channelName: $id, params: {platform: $platform, playerType: $playerType}) { value signature } }";
-        let d = self.gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), true)?;
+        let d = self.gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), as_guest)?;
         let t = &d["streamPlaybackAccessToken"];
         match (t["value"].as_str(), t["signature"].as_str()) {
             (Some(v), Some(s)) => Ok(Token { value: v.into(), signature: s.into(), player_type: player_type.into() }),
@@ -109,6 +114,14 @@ impl Twitch {
         pairs.push(("p".into(), (rand_u64() % 10_000_000).to_string()));
         let q: Vec<String> = pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect();
         format!("{USHER}/api/channel/hls/{}.m3u8?{}", enc(&login.to_lowercase()), q.join("&"))
+    }
+
+    /// The master as Twitch's 1440p is listed in it (bolli playback.ts codecs(high)): HEVC among the codecs and no
+    /// width limit. Only a signed-in viewer's token gets the 1440p.
+    pub fn live_master_url_high(&self, login: &str, t: &Token) -> String {
+        let url = self.live_master_url(login, t);
+        let url = url.replace("&max_width=1920", "");
+        url.replace("supported_codecs=h264", &format!("supported_codecs={}", enc("h265,h264")))
     }
 
     pub fn get(&self, url: &str) -> anyhow::Result<String> {
@@ -149,6 +162,11 @@ mod tests {
         let id = super::random_id(32);
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+        let tw = super::Twitch::new(Default::default(), None);
+        let t = super::Token { value: "v".into(), signature: "s".into(), player_type: "popout".into() };
+        let high = tw.live_master_url_high("x", &t);
+        assert!(high.contains("supported_codecs=h265%2Ch264") && !high.contains("max_width"));
+        assert!(tw.live_master_url("x", &t).contains("max_width=1920"));
     }
 
     /// Network test: `cargo test -p ot-core -- --ignored`.

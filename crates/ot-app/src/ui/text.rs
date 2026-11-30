@@ -49,13 +49,15 @@ pub struct Text {
     /// Entries used this frame (the rest are dropped when the cache grows).
     used: HashMap<(String, i32, Weight), u64>,
     frame: u64,
+    /// Twemoji pictures for emoji in any text (ui/emoji.rs): a small loader of their own.
+    emoji: super::images::Images,
 }
 
 impl Text {
     pub fn new(font_path: &str) -> anyhow::Result<Text> {
         anyhow::ensure!(unsafe { TTF_Init() } == 0, "TTF_Init failed");
         let fallback = FALLBACKS.iter().find(|p| std::path::Path::new(p).exists()).and_then(|p| CString::new(*p).ok());
-        Ok(Text { path: CString::new(font_path)?, fallback, fonts: HashMap::new(), has: HashMap::new(), cache: HashMap::new(), used: HashMap::new(), frame: 0 })
+        Ok(Text { path: CString::new(font_path)?, fallback, fonts: HashMap::new(), has: HashMap::new(), cache: HashMap::new(), used: HashMap::new(), frame: 0, emoji: super::images::Images::new(1) })
     }
 
     fn font_of(&mut self, px: i32, w: Weight, fb: bool) -> *mut c_void {
@@ -111,6 +113,13 @@ impl Text {
 
     /// Width in layout units.
     pub fn measure(&mut self, s: &str, px: i32, w: Weight) -> f32 {
+        if super::emoji::has_emoji(s) {
+            return self.pieces(s, px, w).iter().map(|p| p.1).sum();
+        }
+        self.measure_plain(s, px, w)
+    }
+
+    fn measure_plain(&mut self, s: &str, px: i32, w: Weight) -> f32 {
         let s: &str = &displayable(s);
         self.runs(s).iter().map(|(r, fb)| self.size_of(r, px, w, *fb)).sum()
     }
@@ -149,7 +158,7 @@ impl Text {
     pub fn wrap(&mut self, s: &str, px: i32, w: Weight, max_w: f32, max_lines: usize) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
         let mut cur = String::new();
-        for word in displayable(s).split_whitespace() {
+        for word in s.split_whitespace() {
             let cand = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
             if self.measure(&cand, px, w) <= max_w || cur.is_empty() {
                 cur = cand;
@@ -224,8 +233,57 @@ impl Text {
         self.cache.get(&key)
     }
 
+    /// A string with emoji in pieces: each text (its edge spaces as gaps) or emoji with its width.
+    fn pieces(&mut self, s: &str, px: i32, w: Weight) -> Vec<(Option<String>, f32, f32)> {
+        let gap = px as f32 * 0.28;
+        let em = px as f32 * 1.2;
+        let mut out = Vec::new();
+        for p in super::emoji::split(s) {
+            match p {
+                super::emoji::Piece::Text(t) => {
+                    let lead = if t.starts_with(char::is_whitespace) { gap } else { 0.0 };
+                    let trail = if t.ends_with(char::is_whitespace) && !t.trim().is_empty() { gap } else { 0.0 };
+                    let inner = displayable(&t);
+                    let tw = if inner.is_empty() { 0.0 } else { self.measure_plain(&inner, px, w) };
+                    // (a piece of spaces only is one gap)
+                    let width = if inner.is_empty() { if t.is_empty() { 0.0 } else { gap } } else { lead + tw + trail };
+                    out.push((None, width, lead));
+                    if let Some(last) = out.last_mut() {
+                        last.0 = (!inner.is_empty()).then_some(inner);
+                    }
+                }
+                super::emoji::Piece::Emoji(u) => out.push((Some(u), em, -1.0)),
+            }
+        }
+        out
+    }
+
     /// Draws `s` with its top-left at (x, y); returns its width.
     pub fn draw(&mut self, g: &mut Gfx, s: &str, x: f32, y: f32, px: i32, w: Weight, c: Color) -> f32 {
+        if super::emoji::has_emoji(s) {
+            let mut cx = x;
+            let size = px as f32 * 1.08;
+            for (what, width, lead) in self.pieces(s, px, w) {
+                match what {
+                    // an emoji: its picture (white: drawn as it is), centred in its room on the text's line
+                    Some(u) if lead < 0.0 => {
+                        let dy = px as f32 * 0.14;
+                        let a = (c >> 24) & 255;
+                        self.emoji.draw(g, &u, cx + (width - size) / 2.0, y + dy, size, size, (a << 24) | 0x00ff_ffff);
+                    }
+                    Some(t) => {
+                        self.draw_plain(g, &t, cx + lead, y, px, w, c);
+                    }
+                    None => {}
+                }
+                cx += width;
+            }
+            return cx - x;
+        }
+        self.draw_plain(g, s, x, y, px, w, c)
+    }
+
+    fn draw_plain(&mut self, g: &mut Gfx, s: &str, x: f32, y: f32, px: i32, w: Weight, c: Color) -> f32 {
         match self.texture(s, px, w) {
             Some(t) => {
                 let tw = t.w as f32;
@@ -245,6 +303,7 @@ impl Text {
     /// Once per frame: forget strings not drawn for a while when the cache is big.
     pub fn end_frame(&mut self) {
         self.frame += 1;
+        self.emoji.pump(2);
         if self.cache.len() > 600 {
             let now = self.frame;
             let old: Vec<_> = self.used.iter().filter(|(_, f)| now - **f > 120).map(|(k, _)| k.clone()).collect();

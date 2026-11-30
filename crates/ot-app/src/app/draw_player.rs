@@ -62,18 +62,43 @@ impl App {
                 }
                 return;
             }
-            // bolli player.ts: the channel's avatar (LIVE under it) with its name, title and "game | viewers".
+            // bolli player.ts: as a past broadcast's, the channel's avatar (LIVE under it) with its name, title and
+            // "game | uptime | viewers", the buttons beside, and the track (its uptime, the knob at live) under them.
             let y = H - 250.0;
-            self.draw_pl_avatar(g, t, img, LEFT, y, 117.0, true);
-            let tx = LEFT + 117.0 + 32.0;
+            // (beside the chat, five buttons leave the title no room: they go up over the avatar)
+            let up_row = vr - 56.0 - self.ov_buttons_w(t, player) - LEFT - 128.0 - 32.0 < 640.0;
+            let btn_y = if up_row { H - 350.0 } else { H - 254.0 };
+            let left = if self.compose.is_none() { self.draw_ov_buttons(g, t, player, vr, btn_y, self.pl_focus == PlFocus::Btn) } else { vr - 56.0 };
+            let left = if up_row { vr - 56.0 } else { left };
+            self.draw_pl_avatar(g, t, img, LEFT, H - 262.0, 104.0, true);
+            let tx = LEFT + 128.0;
+            let text_w = (left - LEFT - 32.0 - 128.0).min(1500.0);
             let name = self.pl_channel.as_ref().map(|p| p.display_name.clone()).unwrap_or_else(|| c.id.clone());
             t.draw(g, &name, tx, y - 6.0, 42, Weight::Bold, TEXT);
-            let title = t.fit(&c.title, 28, Weight::Regular, 1400.0);
+            let title = t.fit(&c.title, 28, Weight::Regular, text_w);
             t.draw(g, &title, tx, y + 50.0, 28, Weight::Regular, TEXT);
+            let up = self.uptime();
+            let mut parts = vec![c.subtitle.clone()];
+            if let Some(u) = up {
+                parts.push(catalog::clock(u as u64));
+            }
             if c.viewers > 0 {
-                g.circle(tx + 5.0, y + 108.0, 4.5, acc.acc2);
-                let line = format!("{}  •  {}", c.subtitle, catalog::viewers(c.viewers));
-                t.draw(g, &line, tx + 18.0, y + 94.0, 24, Weight::Regular, MUTED);
+                parts.push(catalog::viewers(c.viewers));
+            }
+            let line = t.fit(&parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("  •  "), 24, Weight::Regular, text_w);
+            t.draw(g, &line, tx, y + 94.0, 24, Weight::Regular, MUTED);
+            let (bx, by, bw) = (LEFT, H - 96.0, vr - 2.0 * LEFT - 150.0);
+            g.rrect(bx, by, bw, 8.0, 4.0, rgba(255, 255, 255, 70));
+            g.rrect(bx, by, bw, 8.0, 4.0, acc.acc2);
+            let knob = self.pl_focus == PlFocus::Knob;
+            if knob {
+                g.circle(bx + bw, by + 4.0, 21.0, alpha(acc.acc2, 0.55));
+            }
+            g.circle(bx + bw, by + 4.0, if knob { 15.0 } else { 11.0 }, 0xffffffff);
+            if let Some(u) = up {
+                let el = catalog::clock(u as u64);
+                t.draw_centered(g, &el, bx + bw, by + 22.0, 22, Weight::Bold, TEXT);
+                t.draw(g, &el, bx + bw + 28.0, by - 12.0, 24, Weight::Bold, TEXT);
             }
             // The viewer's channel points (signed in).
             if let Some(b) = self.watch.as_ref().and_then(|w| w.balance) {
@@ -84,17 +109,28 @@ impl App {
                 g.circle(px + 20.0, py + 20.0, 6.0, acc.acc2);
                 t.draw(g, &label, px + 34.0, py + 8.0, 22, Weight::Bold, TEXT);
             }
-            // The overlay's buttons: Follow, quality and the chat buttons (Left/Right, OK).
-            if self.compose.is_none() {
-                self.draw_ov_buttons(g, t, player, vr, H - 120.0, self.pl_focus == PlFocus::Btn);
-            }
             if self.pl_focus == PlFocus::Avatar {
-                self.draw_pl_bubble(g, t, LEFT, y - 110.0);
+                self.draw_pl_bubble(g, t, LEFT, if up_row { btn_y - 110.0 } else { H - 262.0 - 110.0 });
             }
             if let Some((text, kb)) = &self.compose {
                 self.draw_compose(g, t, text, *kb, vr);
             }
-            self.draw_ov_menus(g, t, player, vr, H - 140.0);
+            self.draw_ov_menus(g, t, player, vr, btn_y - 20.0);
+        }
+        // The offer to skip a muted stretch (overlay hidden: OK takes it), bottom right of the picture.
+        if self.skip_muted_to().is_some() && self.compose.is_none() {
+            let label = "Skip Muted Part";
+            let hint = "OK";
+            let lw = t.measure(label, 26, Weight::Bold);
+            let hw = t.measure(hint, 20, Weight::Bold) + 24.0;
+            let (bw, bh) = (lw + hw + 64.0, 62.0);
+            let (bx, by) = (vr - 56.0 - bw, vy + vh - 56.0 - bh);
+            glass::lglass_accent(g, bx, by, bw, bh, bh / 2.0, 0.96, &acc);
+            t.draw(g, label, bx + 28.0, by + 15.0, 26, Weight::Bold, acc.fg);
+            let hx = bx + 28.0 + lw + 16.0;
+            g.rrect(hx, by + 16.0, hw, 30.0, 8.0, rgba(0, 0, 0, 70));
+            t.draw_centered(g, hint, hx + hw / 2.0, by + 19.0, 20, Weight::Bold, acc.fg);
+            self.hit(bx, by, bw, bh, Hit::SkipMuted);
         }
         if player.in_break() {
             glass::lglass_accent(g, vr - 250.0, H - 94.0, 194.0, 46.0, 23.0, 0.92, &acc);
@@ -216,20 +252,30 @@ impl App {
     }
 
     /// The overlay's buttons, right-aligned at `y`, the focused one lit when `lit`; returns the row's left edge.
+    fn ov_label(&self, b: OvBtn, playing_q: &str) -> String {
+        match b {
+            OvBtn::Full => "Watch Full Video".to_string(),
+            OvBtn::Options => "Options".to_string(),
+            OvBtn::Follow => if self.pl_follow.as_ref().is_some_and(|f| f.1) { "Unfollow".to_string() } else { "Follow".to_string() },
+            OvBtn::Quality => format!("Quality: {}", if self.qpick.is_none() { "Auto" } else { playing_q }),
+            OvBtn::Chat => (if self.chat.is_some() { "Hide Chat" } else { "Show Chat" }).to_string(),
+            OvBtn::Say => "Chat".to_string(),
+        }
+    }
+
+    /// How wide the overlay's buttons are together.
+    fn ov_buttons_w(&self, t: &mut Text, player: &Player) -> f32 {
+        let (_, playing_q) = self.quality_list(player);
+        self.ov_buttons().iter().map(|b| t.measure(&self.ov_label(*b, &playing_q), 24, Weight::Bold) + 56.0 + 16.0).sum()
+    }
+
     pub(super) fn draw_ov_buttons(&self, g: &mut Gfx, t: &mut Text, player: &Player, vr: f32, y: f32, lit: bool) -> f32 {
         let acc = self.accent.cur;
         let (_, playing_q) = self.quality_list(player);
         let btns = self.ov_buttons();
         let mut bx = vr - 56.0;
         for (i, b) in btns.iter().enumerate().rev() {
-            let label = match b {
-                OvBtn::Full => "Watch Full Video".to_string(),
-                OvBtn::Options => "Options".to_string(),
-                OvBtn::Follow => if self.pl_follow.as_ref().is_some_and(|f| f.1) { "Unfollow".to_string() } else { "Follow".to_string() },
-                OvBtn::Quality => format!("Quality: {}", if self.qpick.is_none() { "Auto".to_string() } else { playing_q.clone() }),
-                OvBtn::Chat => (if self.chat.is_some() { "Hide Chat" } else { "Show Chat" }).to_string(),
-                OvBtn::Say => "Chat".to_string(),
-            };
+            let label = self.ov_label(*b, &playing_q);
             let bw = t.measure(&label, 24, Weight::Bold) + 56.0;
             bx -= bw;
             self.hit(bx, y, bw, 58.0, Hit::Ov(i));
@@ -325,7 +371,13 @@ impl App {
         t.draw(g, &name, tx, y - 6.0, 42, Weight::Bold, TEXT);
         let title = t.fit(&c.title, 28, Weight::Regular, text_w.min(1500.0));
         t.draw(g, &title, tx, y + 50.0, 28, Weight::Regular, TEXT);
-        let line = t.fit(&format!("{}  •  {} views  •  {}", c.subtitle, catalog::count(c.viewers), c.date), 24, Weight::Regular, text_w.min(1500.0));
+        // (a live stream rewound: still the live line)
+        let line = match &self.rw.behind {
+            Some(l) if l.viewers > 0 => format!("{}  •  {}", l.subtitle, catalog::viewers(l.viewers)),
+            Some(l) => l.subtitle.clone(),
+            None => format!("{}  •  {} views  •  {}", c.subtitle, catalog::count(c.viewers), c.date),
+        };
+        let line = t.fit(&line, 24, Weight::Regular, text_w.min(1500.0));
         t.draw(g, &line, tx, y + 94.0, 24, Weight::Regular, MUTED);
         let dur = if player.duration > 0.0 { player.duration } else { c.length as f64 };
         let pos = self.seek.pending.unwrap_or(player.position).max(0.0);

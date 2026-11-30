@@ -6,7 +6,14 @@ use super::*;
 impl App {
     pub fn tick(&mut self, player: &mut Player, catalog: &Catalog, dt: f32) {
         self.tick_motion(dt);
+        self.hold_tick();
+        self.rest_tick(catalog);
+        self.stall_tick(player);
+        self.high_tick(player);
+        self.rewind_tick(player, catalog);
         self.tick_start(player, catalog);
+        self.tick_preview(player, catalog);
+        self.tick_retry(catalog);
         self.tick_chat_watch(player);
         if self.screen == Screen::Player {
             self.tick_player(player, catalog);
@@ -59,9 +66,13 @@ impl App {
                 if c.length > 0 && at + vodplay::RESUME_END_S >= c.length as f64 {
                     at = 0.0;
                 }
+                // (a live stream rewound: its recording from just behind live)
+                if let Some(a) = self.rw.start_at.take() {
+                    at = a;
+                }
                 let url = if c.kind == Kind::Video && hls {
                     self.vod_master = url.clone();
-                    self.vod_url()
+                    self.vod_url(player)
                 } else {
                     url
                 };
@@ -151,7 +162,9 @@ impl App {
             }
             None => {
                 self.chat = None;
-                crate::plane::full();
+                if !self.place_preview() {
+                    crate::plane::full();
+                }
             }
         }
     }
@@ -163,13 +176,14 @@ impl App {
         if self.seek_at.is_some_and(|t| t.elapsed().as_millis() >= SEEK_SOON_MS) {
             self.seek_at = None;
             if let Some(to) = self.seek.commit() {
-                player.seek(to);
+                self.seek_to(to, player);
             }
         }
         // Watch History notes what plays once its picture moved (bolli player.ts note): a live stream's channel at
         // once, a past broadcast once its length is known, never a clip.
         if player.phase == Phase::Playing {
-            if let Some(c) = self.playing.as_ref().filter(|c| self.noted.as_deref() != Some(c.id.as_str())) {
+            // (a live stream rewound is noted as the channel, not its recording)
+            if let Some(c) = self.playing.as_ref().filter(|c| self.noted.as_deref() != Some(c.id.as_str()) && self.rw.behind.is_none()) {
                 let kind = match c.kind {
                     Kind::Stream => hist::WatchKind::Live,
                     Kind::Video => hist::WatchKind::Vod,
@@ -185,9 +199,22 @@ impl App {
                 }
             }
         }
-        let inside = self.muted.iter().any(|(a, b)| player.position >= *a && player.position < *b);
+        if self.dim_pending && player.phase == Phase::Playing {
+            self.dim_pending = false;
+            self.show_overlay();
+        }
+        let range = self.muted.iter().find(|(a, b)| player.position >= *a && player.position < *b).copied();
+        let inside = range.is_some();
         if inside && !self.in_muted && player.phase == Phase::Playing {
             self.toast("Audio for portions of this video has been muted as it appears to contain copyrighted content owned or controlled by a third party.");
+            // Octane's own: the offer to skip it, for a while, unless little of it is left.
+            if let Some((_, end)) = range.filter(|(_, b)| b - player.position > SKIP_MUTED_MIN_S) {
+                crate::log(&format!("player: muted at {:.0} s, skip to {end:.0} s offered", player.position));
+                self.skip_muted = Some((end, Instant::now() + Duration::from_secs(SKIP_MUTED_SHOW_S)));
+            }
+        }
+        if !inside {
+            self.skip_muted = None;
         }
         self.in_muted = inside;
         if vod && player.phase == Phase::Playing && self.kept_at.elapsed().as_secs() >= KEEP_EVERY_S {
@@ -200,7 +227,9 @@ impl App {
         if Instant::now() >= self.overlay_until {
             self.qmenu = None;
         }
+        let went_on = vod && player.phase == Phase::Ended && self.recording_end(player);
         match player.phase {
+            _ if went_on => {}
             Phase::Ended if vod => {
                 if let Some(c) = &self.playing {
                     let id = c.id.clone();
@@ -282,10 +311,16 @@ impl App {
             let ct = (self.cat_focus / CAT_PER) as f32 * (STREAM_H + 110.0);
             self.cat_scroll += (ct - self.cat_scroll) * k;
         }
-        let want = if self.ch_in_rows { 360.0 } else { 900.0 };
+        // (Keep Preview: the rows start under the raised box, bolli channel.ts "the band leaves it clear")
+        let want = if !self.ch_in_rows { 900.0 } else if self.preview_rect().is_some() { 540.0 } else { 360.0 };
         self.ch_rows_y += (want - self.ch_rows_y) * k;
         let want_pill = if self.in_menu && self.menu < self.menu_items().len() { 1.0 } else { 0.0 };
         self.nav_pill_a += (want_pill - self.nav_pill_a) * (dt * 14.0).min(1.0);
         self.nav_stretch += (0.0 - self.nav_stretch) * (dt * 12.0).min(1.0);
     }
 }
+
+/// A muted stretch with less than this left (s) is not offered for skipping.
+const SKIP_MUTED_MIN_S: f64 = 5.0;
+/// How long the offer to skip a muted stretch shows (s).
+const SKIP_MUTED_SHOW_S: u64 = 10;
