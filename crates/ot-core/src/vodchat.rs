@@ -121,7 +121,7 @@ pub fn comment_of(
     // handles Twitch emotes, 7TV/BTTV/FFZ word emotes and links identically to live chat.
     let mut raw_text = String::new();
     let mut cp_pos = 0usize;
-    let mut spans: HashMap<String, Vec<String>> = HashMap::new();
+    let mut spans: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
 
     if let Some(fragments) = message["fragments"].as_array() {
@@ -134,7 +134,7 @@ pub fn comment_of(
                         order.push(emote_id.to_string());
                         Vec::new()
                     });
-                    entry.push(format!("{cp_pos}-{}", cp_pos + len_cp - 1));
+                    entry.push((cp_pos, cp_pos + len_cp - 1));
                 }
             }
             raw_text.push_str(words);
@@ -152,9 +152,23 @@ pub fn comment_of(
         (false, raw_text.as_str())
     };
 
+    const ACTION_PREFIX_CP: usize = 8; // "\u{1}ACTION "
     let emotes_tag = order
         .iter()
-        .filter_map(|id| spans.get(id).map(|s| format!("{id}:{}", s.join(","))))
+        .filter_map(|id| {
+            let list: Vec<String> = spans
+                .get(id)?
+                .iter()
+                .filter_map(|&(s, e)| {
+                    if is_action {
+                        (e >= ACTION_PREFIX_CP).then(|| format!("{}-{}", s.saturating_sub(ACTION_PREFIX_CP), e - ACTION_PREFIX_CP))
+                    } else {
+                        Some(format!("{s}-{e}"))
+                    }
+                })
+                .collect();
+            (!list.is_empty()).then(|| format!("{id}:{}", list.join(",")))
+        })
         .collect::<Vec<_>>()
         .join("/");
 
@@ -682,5 +696,24 @@ mod tests {
         r.on_page(fg.run, CommentPage { comments: Vec::new(), next: None }, None, 101.0);
         assert!(r.tick(102.0, t + 62_500).fetch.is_none(), "throttled by GROWING_MS");
         assert!(r.tick(112.0, t + 72_500).fetch.is_some(), "allowed after GROWING_MS");
+    }
+
+    #[test]
+    fn vod_action_comment_keeps_emote_offsets_aligned() {
+        let node = serde_json::json!({
+            "id": "c1", "contentOffsetSeconds": 10,
+            "commenter": { "id": "1", "login": "viewer1", "displayName": "viewer1" },
+            "message": {
+                "fragments": [
+                    { "text": "\u{1}ACTION hello " },
+                    { "text": "Kappa", "emote": { "emoteID": "25" } },
+                    { "text": "\u{1}" }
+                ],
+                "userBadges": [], "userColor": "#FF0000"
+            }
+        });
+        let ev = comment_of(&node, "ch", &HashMap::new()).unwrap();
+        assert!(ev.message.is_action);
+        assert!(ev.message.parts.iter().any(|p| matches!(p, Segment::Emote(e) if e.name == "Kappa")));
     }
 }

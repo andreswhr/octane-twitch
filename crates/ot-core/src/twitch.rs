@@ -17,11 +17,21 @@ pub struct Twitch {
     pub auth: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Token {
     pub value: String,
     pub signature: String,
     pub player_type: String,
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Token")
+            .field("value", &"<redacted>")
+            .field("signature", &"<redacted>")
+            .field("player_type", &self.player_type)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -63,7 +73,7 @@ impl Twitch {
         let reply: Value = match req.send_string(&body) {
             Ok(r) => serde_json::from_str(&r.into_string()?)?,
             Err(ureq::Error::Status(code, r)) => bail!("gql HTTP {code}: {}", r.into_string().unwrap_or_default()),
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(http::sanitize_error(e)),
         };
         match reply.get("data") {
             Some(d) if !d.is_null() => Ok(d.clone()),
@@ -107,21 +117,37 @@ impl Twitch {
     }
 
     pub fn live_master_url(&self, login: &str, t: &Token) -> String {
-        let mut pairs: Vec<(String, String)> = vec![("player_type".into(), t.player_type.clone())];
-        pairs.extend(self.cfg.usher_params.iter().cloned());
-        pairs.push(("token".into(), t.value.clone()));
-        pairs.push(("sig".into(), t.signature.clone()));
-        pairs.push(("p".into(), (rand_u64() % 10_000_000).to_string()));
-        let q: Vec<String> = pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect();
-        format!("{USHER}/api/channel/hls/{}.m3u8?{}", enc(&login.to_lowercase()), q.join("&"))
+        self.live_master_url_with(login, t, false)
     }
 
     /// The master as Twitch's 1440p is listed in it (bolli playback.ts codecs(high)): HEVC among the codecs and no
     /// width limit. Only a signed-in viewer's token gets the 1440p.
     pub fn live_master_url_high(&self, login: &str, t: &Token) -> String {
-        let url = self.live_master_url(login, t);
-        let url = url.replace("&max_width=1920", "");
-        url.replace("supported_codecs=h264", &format!("supported_codecs={}", enc("h265,h264")))
+        self.live_master_url_with(login, t, true)
+    }
+
+    fn live_master_url_with(&self, login: &str, t: &Token, high: bool) -> String {
+        let mut pairs: Vec<(String, String)> = vec![("player_type".into(), t.player_type.clone())];
+        let mut has_codecs = false;
+        for (k, v) in &self.cfg.usher_params {
+            if high && k == "max_width" {
+                continue;
+            }
+            if high && k == "supported_codecs" {
+                pairs.push((k.clone(), "h265,h264".into()));
+                has_codecs = true;
+            } else {
+                pairs.push((k.clone(), v.clone()));
+            }
+        }
+        if high && !has_codecs {
+            pairs.push(("supported_codecs".into(), "h265,h264".into()));
+        }
+        pairs.push(("token".into(), t.value.clone()));
+        pairs.push(("sig".into(), t.signature.clone()));
+        pairs.push(("p".into(), (rand_u64() % 10_000_000).to_string()));
+        let q: Vec<String> = pairs.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect();
+        format!("{USHER}/api/channel/hls/{}.m3u8?{}", enc(&login.to_lowercase()), q.join("&"))
     }
 
     pub fn get(&self, url: &str) -> anyhow::Result<String> {
@@ -167,6 +193,28 @@ mod tests {
         let high = tw.live_master_url_high("x", &t);
         assert!(high.contains("supported_codecs=h265%2Ch264") && !high.contains("max_width"));
         assert!(tw.live_master_url("x", &t).contains("max_width=1920"));
+    }
+
+    #[test]
+    fn live_master_url_high_handles_custom_config() {
+        let mut cfg = super::Config::default();
+        cfg.usher_params = vec![
+            ("max_width".into(), "3840".into()),
+            ("supported_codecs".into(), "av1,h264".into()),
+        ];
+        let tw = super::Twitch::new(cfg, None);
+        let t = super::Token { value: "v".into(), signature: "s".into(), player_type: "popout".into() };
+        let high = tw.live_master_url_high("x", &t);
+        assert!(high.contains("supported_codecs=h265%2Ch264"));
+        assert!(!high.contains("max_width"));
+        assert!(!high.contains("av1"));
+    }
+
+    #[test]
+    fn token_debug_redacts_secrets() {
+        let t = super::Token { value: "secret_tok".into(), signature: "secret_sig".into(), player_type: "popout".into() };
+        let s = format!("{t:?}");
+        assert!(!s.contains("secret_tok") && !s.contains("secret_sig") && s.contains("popout"));
     }
 
     /// Network test: `cargo test -p ot-core -- --ignored`.

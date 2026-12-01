@@ -212,10 +212,13 @@ pub fn classify_error(e: &anyhow::Error, explained: bool) -> Failure {
         Failure::Forbidden
     } else if m.contains("offline or no token") || m.contains("Can not find channel") || m.contains("no VOD token") {
         Failure::Offline
-    } else if m.contains("timed out") || m.contains("dns") || m.contains("Connection") || m.contains("connection") || m.contains("Network") {
-        Failure::Network
     } else {
-        Failure::Stream
+        let low = m.to_ascii_lowercase();
+        if low.contains("timed out") || low.contains("dns") || low.contains("connection") || low.contains("network") {
+            Failure::Network
+        } else {
+            Failure::Stream
+        }
     }
 }
 
@@ -318,6 +321,9 @@ mod tests {
         assert_eq!(classify_error(&e, false), Failure::SubOnly, "a cut body still reads");
         assert_eq!(classify_error(&anyhow::anyhow!("VOD 1 is forbidden for this viewer"), false), Failure::Forbidden);
         assert_eq!(classify_error(&anyhow::anyhow!("offline or no token for x (popout/lg_web_tv)"), false), Failure::Offline);
+        assert_eq!(classify_error(&anyhow::anyhow!("Dns Failed: lookup"), false), Failure::Network);
+        assert_eq!(classify_error(&anyhow::anyhow!("CONNECTION reset"), false), Failure::Network);
+        assert_eq!(classify_error(&anyhow::anyhow!("HTTP 403: {{\"error_code\":\"vod_manifest_restricted\"}}"), false), Failure::SubOnly);
         assert_eq!(failure_prompt(Failure::SubOnly, true, "Foo").0, "Subscribers Only");
         assert!(failure_prompt(Failure::Stream, false, "Foo").2);
     }

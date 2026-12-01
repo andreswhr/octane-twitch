@@ -3,7 +3,7 @@
 //! and async image loader.
 
 pub mod gfx;
-pub mod emoji;
+pub use ot_core::emoji;
 pub mod glass;
 pub mod images;
 pub mod orbs;

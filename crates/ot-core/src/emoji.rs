@@ -71,3 +71,28 @@ pub fn split(t: &str) -> Vec<Piece> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(t: &str) -> Vec<String> {
+        split(t)
+            .into_iter()
+            .filter_map(|p| match p {
+                Piece::Text(s) if !s.trim().is_empty() => Some(format!("T:{}", s.trim())),
+                Piece::Text(_) => None,
+                Piece::Emoji(u) => Some(u.rsplit('/').next().unwrap().to_string()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn emoji_names_as_twemoji() {
+        assert_eq!(names("hi 🔥🔥 ok"), ["T:hi", "1f525.png", "1f525.png", "T:ok"]);
+        assert_eq!(names("❤️"), ["2764.png"]);
+        assert_eq!(names("🏳️‍🌈"), ["1f3f3-fe0f-200d-1f308.png"]);
+        assert_eq!(names("👍🏽"), ["1f44d-1f3fd.png"]);
+        assert_eq!(names("🇪🇸"), ["1f1ea-1f1f8.png"]);
+    }
+}

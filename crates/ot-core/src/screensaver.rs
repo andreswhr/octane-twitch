@@ -6,7 +6,11 @@
 /// screensaver is about to start; `None` for anything else (the subscription's first reply, other states).
 pub fn active_timestamp(payload: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-    if v.get("state")?.as_str()? != "Active" {
+    if let Some(st) = v.get("state") {
+        if st.as_str() != Some("Active") {
+            return None;
+        }
+    } else if v.get("returnValue").and_then(|b| b.as_bool()) != Some(true) || v.get("subscribed").is_some() {
         return None;
     }
     match v.get("timestamp")? {
@@ -30,5 +34,12 @@ mod tests {
         assert_eq!(active_timestamp(r#"{"state":"Inactive","timestamp":1}"#), None);
         assert_eq!(active_timestamp(r#"{"x":{"state":"Active"},"timestamp":1}"#), None);
         assert_eq!(active_timestamp("not json"), None);
+    }
+
+    #[test]
+    fn webos4_screensaver_request_without_state_is_accepted() {
+        assert_eq!(active_timestamp(r#"{"returnValue":true,"timestamp":1764412345678}"#).as_deref(), Some("1764412345678"));
+        assert_eq!(active_timestamp(r#"{"returnValue":true,"timestamp":1764412345678,"instantBoot":false}"#).as_deref(), Some("1764412345678"));
+        assert_eq!(active_timestamp(r#"{"returnValue":false,"timestamp":1}"#), None);
     }
 }

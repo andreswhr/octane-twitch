@@ -26,7 +26,7 @@ impl SignIn {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
         let st = stop.clone();
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("ot-signin".into())
             .spawn(move || {
                 let tw = Twitch::new(Default::default(), None);
@@ -70,8 +70,9 @@ impl SignIn {
                         }
                     }
                 }
-            })
-            .unwrap();
+            }) {
+            crate::log(&format!("signin: spawn failed: {e}"));
+        }
         SignIn { stop, rx }
     }
 }

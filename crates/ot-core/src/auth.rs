@@ -12,7 +12,7 @@ const TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
 const SCOPES: &str = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows chat:edit";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct DeviceCode {
     pub device_code: String,
     /// What the viewer types at `verification_uri` (XXXX-XXXX).
@@ -20,6 +20,18 @@ pub struct DeviceCode {
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
+}
+
+impl std::fmt::Debug for DeviceCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceCode")
+            .field("device_code", &"<redacted>")
+            .field("user_code", &self.user_code)
+            .field("verification_uri", &self.verification_uri)
+            .field("expires_in", &self.expires_in)
+            .field("interval", &self.interval)
+            .finish()
+    }
 }
 
 pub enum Poll {
@@ -75,7 +87,7 @@ pub fn followed_live(tw: &Twitch, n: u32) -> anyhow::Result<Vec<LiveStream>> {
     let token = tw.auth.clone().context("not signed in")?;
     let d = tw.gql("query { currentUser { id } }", json!({}), false)?;
     let id = d["currentUser"]["id"].as_str().context("currentUser.id")?.to_string();
-    let url = format!("https://api.twitch.tv/helix/streams/followed?user_id={id}&first={}", n.min(100));
+    let url = format!("https://api.twitch.tv/helix/streams/followed?user_id={id}&first={}", n.clamp(1, 100));
     let r = tw.agent().get(&url).set("Client-ID", &tw.cfg.client_id).set("Authorization", &format!("Bearer {token}")).call();
     let v: Value = match r {
         Ok(r) => serde_json::from_str(&r.into_string()?)?,
@@ -103,4 +115,20 @@ pub fn scopes(tw: &Twitch) -> anyhow::Result<Vec<String>> {
     let r = tw.agent().get("https://id.twitch.tv/oauth2/validate").set("Authorization", &format!("OAuth {t}")).call()?;
     let v: serde_json::Value = serde_json::from_str(&r.into_string()?)?;
     Ok(v["scopes"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn device_code_debug_redacts_secret() {
+        let dc = super::DeviceCode {
+            device_code: "secret_dev_code".into(),
+            user_code: "ABCD-EFGH".into(),
+            verification_uri: "https://www.twitch.tv/activate".into(),
+            expires_in: 1800,
+            interval: 5,
+        };
+        let s = format!("{dc:?}");
+        assert!(!s.contains("secret_dev_code") && s.contains("ABCD-EFGH"));
+    }
 }

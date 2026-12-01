@@ -181,8 +181,9 @@ fn main() -> Result<()> {
             println!("related: {}", r.related.iter().take(6).map(|s| format!("{} ({})", s.login, s.viewers)).collect::<Vec<_>>().join(", "));
             println!("categories: {}", r.categories.iter().take(6).map(|c| c.display_name.clone()).collect::<Vec<_>>().join(", "));
             println!("videos: {}", r.videos.iter().take(4).map(|v| format!("{} {}s {}", v.id, v.length_seconds, v.channel_login)).collect::<Vec<_>>().join(", "));
-            let sg = ot_core::browse::suggest(&tw, &term[..term.len().min(3)])?;
-            println!("suggest '{}': {}", &term[..term.len().min(3)], sg.iter().map(|s| format!("{}[{:?}]", s.text, s.kind)).collect::<Vec<_>>().join(", "));
+            let prefix: String = term.chars().take(3).collect();
+            let sg = ot_core::browse::suggest(&tw, &prefix)?;
+            println!("suggest '{}': {}", prefix, sg.iter().map(|s| format!("{}[{:?}]", s.text, s.kind)).collect::<Vec<_>>().join(", "));
         }
         Some("favorites") => cmd_favorites(&tw, &args)?,
         Some("history") => cmd_history(&args)?,
@@ -196,7 +197,11 @@ fn main() -> Result<()> {
             let height: u32 = arg_after(&args, "--height").and_then(|p| p.parse().ok()).unwrap_or(1080);
             let fake = arg_after(&args, "--fake-break").map(|f| {
                 let (s, l) = f.split_once(':').unwrap_or((&f, "20"));
-                (Duration::from_secs_f64(s.parse().unwrap_or(30.0)), Duration::from_secs_f64(l.parse().unwrap_or(20.0)))
+                let parse_secs = |raw: &str, def: f64| -> Duration {
+                    let v = raw.parse::<f64>().ok().filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(def);
+                    Duration::from_secs_f64(v)
+                };
+                (parse_secs(s, 30.0), parse_secs(l, 20.0))
             });
             proxy(tw, &login, port, height, fake)?;
         }
@@ -209,7 +214,7 @@ fn main() -> Result<()> {
                 None => tw.top_streams(30)?.into_iter().map(|s| s.login).collect(),
             };
             tw.auth = Some(saved_token()?);
-            let cfg = ot_core::config::Config::default();
+            let cfg = tw.cfg.clone();
             for login in logins {
                 let guest = tw.live_token(&login, &cfg.main_player_type, &cfg.platform).and_then(|t| tw.get(&tw.live_master_url(&login, &t)));
                 let acct = tw.live_token_as(&login, &cfg.main_player_type, &cfg.platform, false).and_then(|t| {
@@ -279,8 +284,17 @@ fn login(tw: &Twitch) -> Result<()> {
                 let mut tw2 = Twitch::new(tw.cfg.clone(), Some(tw.device_id().to_string()));
                 tw2.auth = Some(t.clone());
                 let user = ot_core::auth::current_user(&tw2)?;
-                std::fs::write(token_file(), serde_json::json!({ "token": t, "login": user }).to_string())?;
-                println!("signed in as {user} after {:?}; token kept in {}", t0.elapsed(), token_file());
+                let path = token_file();
+                if let Some(parent) = std::path::Path::new(&path).parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, serde_json::json!({ "token": t, "login": user }).to_string())?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                }
+                println!("signed in as {user} after {:?}; token kept in {path}", t0.elapsed());
                 return Ok(());
             }
         }

@@ -41,6 +41,7 @@ mod search;
 mod stall;
 mod settings;
 mod tick;
+mod update;
 
 
 /// bolli follow.ts
@@ -104,6 +105,12 @@ pub enum Key {
     Right,
     Ok,
     Back,
+    /// Media keys (bolli player.ts mediaKey): Play resumes, Pause pauses, PlayPause toggles.
+    Play,
+    Pause,
+    PlayPause,
+    Rewind,
+    FastForward,
 }
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -130,6 +137,8 @@ enum Screen {
     Options,
     Qr,
     NotInterested,
+    /// What's new in this version (app/update.rs), once after an update.
+    News,
 }
 
 /// Settings' rows (bolli account/settings.ts, the ones this app has: docs/SETTINGS.md).
@@ -151,9 +160,10 @@ enum Set {
     FavPreviews,
     Notices,
     Points,
+    Updates,
     Version,
 }
-const SETTINGS: [Set; 17] = [
+const SETTINGS: [Set; 18] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
@@ -170,6 +180,7 @@ const SETTINGS: [Set; 17] = [
     Set::FavPreviews,
     Set::Notices,
     Set::Points,
+    Set::Updates,
     Set::Version,
 ];
 /// A grid of `n` cards, `per` to a row: where an arrow moves the focus `f`, or None when it cannot move (Up on the
@@ -220,6 +231,8 @@ enum Act {
     /// Settings' Clear Watch History, and its No (back to Settings).
     ClearHistory,
     ToSettings,
+    /// Settings › Updates' confirm box: install the newer version.
+    Update,
 }
 
 /// Twitch's content gate for what is playing (bolli player.ts `gated`, `gateKnown`).
@@ -593,14 +606,18 @@ pub struct App {
     retry_ms: u64,
     /// The account changed (signed in / out): main hands it to the proxy.
     pub proxy_auth: Option<Option<String>>,
+    auth_token: Option<String>,
     qmenu: Option<usize>,
     qpick: Option<u32>,
     pub quit: bool,
+    upd: update::Upd,
 }
 
 impl App {
-    pub fn new(catalog: &Catalog, data_dir: &std::path::Path, account: Option<String>) -> App {
+    pub fn new(catalog: &Catalog, data_dir: &std::path::Path, account: Option<String>, auth_token: Option<String>) -> App {
         catalog.ask(Ask::Home);
+        let prefs = Prefs::load(data_dir);
+        let chat_on = prefs.chat_shown;
         let recent = std::fs::read_to_string(data_dir.join("recent.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         App {
             logo: None,
@@ -716,7 +733,7 @@ impl App {
             say: None,
             hits: std::cell::RefCell::new(Vec::new()),
             pointer_on: false,
-            prefs: Prefs::load(data_dir),
+            prefs,
             set_focus: 0,
             watch: None,
             started: false,
@@ -729,14 +746,17 @@ impl App {
             retry_due: None,
             retry_ms: pager::RETRY_FIRST_MS,
             proxy_auth: None,
+            auth_token,
             qmenu: None,
             qpick: None,
-            chat_on: Prefs::load(data_dir).chat_shown,
+            chat_on,
             quit: false,
+            upd: Default::default(),
         }
     }
 
     /// One line of focus state for logs (the scripted key test).
+    #[cfg(feature = "test-hooks")]
     pub fn focus_state(&self) -> String {
         format!(
             "screen {} in_menu {} menu {} home_row {} home_col {:?} browse {} kb {:?} sfocus {} text '{}'",
@@ -773,30 +793,33 @@ impl App {
             Screen::Options => "options",
             Screen::Qr => "qr",
             Screen::NotInterested => "notinterested",
+            Screen::News => "news",
             Screen::SignIn => "signin",
             Screen::Profile => "profile",
         }
     }
 
     pub fn on_msg(&mut self, m: Msg) {
-        if matches!(m, Msg::Home(..) | Msg::Browse(..) | Msg::Following(..) | Msg::Category(..) | Msg::Channel(..) | Msg::ChannelRows(..) | Msg::Search(..)) {
-            self.list_answered();
-        }
         match m {
+            Msg::Update(r) => self.on_update(r),
             Msg::Home(rows) => {
+                self.list_answered();
                 self.home.set(rows);
                 self.loading = false;
                 self.error = None;
             }
             Msg::Browse(cards) => {
+                self.list_answered();
                 self.browse = cards;
                 self.loading = false;
             }
             Msg::Category(name, cards) if name == self.cat_name => {
+                self.list_answered();
                 self.cat_cards = cards;
                 self.loading = false;
             }
             Msg::Search(term, rows) if term == self.results_for => {
+                self.list_answered();
                 self.results = Rows::default();
                 self.results.set(rows);
                 self.searching = false;
@@ -805,13 +828,18 @@ impl App {
                 self.suggestions = s;
                 self.list_focus = self.list_focus.min(self.list_items().len().saturating_sub(1));
             }
-            Msg::Channel(info) if info.login.eq_ignore_ascii_case(&self.ch_login) => self.channel = Some(info),
+            Msg::Channel(info) if info.login.eq_ignore_ascii_case(&self.ch_login) => {
+                self.list_answered();
+                self.channel = Some(info);
+            }
             Msg::ChannelRows(login, rows, latest) if login.eq_ignore_ascii_case(&self.ch_login) => {
+                self.list_answered();
                 self.ch_rows = Rows::default();
                 self.ch_rows.set(rows);
                 self.ch_latest = latest;
             }
             Msg::Following(rows) => {
+                self.list_answered();
                 self.following = Rows::default();
                 self.following.set(rows);
                 self.fol_loaded = true;
@@ -1019,6 +1047,7 @@ impl App {
                 self.screen = Screen::Settings;
             }
             Act::ToSettings => self.screen = Screen::Settings,
+            Act::Update => self.install_update(player),
             Act::Pass => {
                 if let Gating::Shown(login) = std::mem::take(&mut self.gating) {
                     self.gate_ok.insert(login.to_lowercase());
@@ -1059,7 +1088,8 @@ impl App {
             self.set_focus = 0;
             return;
         }
-        match menu[i] {
+        let Some(&item) = menu.get(i) else { return };
+        match item {
             "Favorites" => {
                 self.screen = Screen::Favorites;
                 self.ask_favorites(catalog);
@@ -1227,7 +1257,11 @@ impl App {
             Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted | Hit::Hold(_) => {}
         }
         if click {
+            let prev = self.screen;
             self.key(if h == Hit::Back { Key::Back } else { Key::Ok }, player, catalog);
+            if self.screen != prev {
+                self.hits.borrow_mut().clear();
+            }
             self.pointer_on = true;
         }
     }
@@ -1238,16 +1272,24 @@ impl App {
     }
 
     pub fn key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
+        let prev_screen = self.screen;
+        self.key_inner(k, player, catalog);
+        if self.screen != prev_screen {
+            self.hits.borrow_mut().clear();
+        }
+    }
+
+    fn key_inner(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
             self.pointer_on = false;
         }
         self.lift = 0.0;
         let orb_k = match k {
-            Key::Left => OrbPush::Left,
-            Key::Right => OrbPush::Right,
+            Key::Left | Key::Rewind => OrbPush::Left,
+            Key::Right | Key::FastForward => OrbPush::Right,
             Key::Up => OrbPush::Up,
             Key::Down => OrbPush::Down,
-            Key::Ok => OrbPush::Ok,
+            Key::Ok | Key::Play | Key::Pause | Key::PlayPause => OrbPush::Ok,
             Key::Back => OrbPush::Back,
         };
         self.orbs.push(orb_k, 0.55);
@@ -1330,6 +1372,13 @@ impl App {
                 Key::Ok | Key::Back => self.screen = Screen::Options,
                 _ => {}
             },
+            // (an update installing: the installer closes the app; Back leaves it to the Homebrew Channel)
+            Screen::Ended if self.upd.installing => {
+                if k == Key::Back {
+                    self.leave_install();
+                }
+            }
+            Screen::News => self.news_key(k),
             Screen::Ended => {
                 let n = self.prompt.buttons.len();
                 match k {
@@ -1418,7 +1467,8 @@ impl App {
                     Key::Up => self.set_focus -= 1,
                     Key::Down => self.set_focus = (self.set_focus + 1).min(n - 1),
                     Key::Back => self.go(0, catalog),
-                    Key::Left | Key::Right | Key::Ok => self.setting(SETTINGS[self.set_focus], k),
+                    Key::Left | Key::Right | Key::Ok => self.setting(SETTINGS[self.set_focus], k, catalog),
+                    _ => {}
                 }
             }
             Screen::ChatSettings => {
@@ -1524,6 +1574,7 @@ impl App {
             Screen::Options => self.draw_options(g, t),
             Screen::Qr => self.draw_qr_page(g, t),
             Screen::NotInterested => self.draw_not_interested(g, t),
+            Screen::News => self.draw_news(g, t),
             Screen::History => self.draw_history(g, t, img),
             Screen::Settings => self.draw_settings(g, t),
             Screen::ChatSettings => {
@@ -1546,7 +1597,7 @@ impl App {
                 let th = 58.0 + 34.0 * (lines.len() as f32 - 1.0);
                 let (tx, ty) = (right - w - 56.0, 114.0);
                 let acc = self.accent.cur;
-                if self.screen == Screen::Player {
+                if matches!(self.screen, Screen::Player | Screen::Qr | Screen::NotInterested | Screen::ChatSettings) {
                     glass::lglass_shell(g, tx, ty, w, th, 29.0, rgba(22, 20, 34, 210), 1.0, &acc, 0.2);
                 } else {
                     glass::lglass_liquid(g, self.glass_bg.tex_id(), tx, ty, w, th, 29.0, 1.05, 0.25, 3, self.time_s, &acc);

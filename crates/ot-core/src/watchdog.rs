@@ -1,0 +1,253 @@
+//! Pure live-playback watchdog and `com.webos.media` event classifier.
+//!
+//! Detects silent live picture freezes (where `currentTime` stops advancing while the local proxy
+//! continues publishing new segments), pipeline deaths (`"is not running"`), and fatal media errors,
+//! deciding when to reload the pipeline, step down quality, or give up.
+
+/// Extracts the first numeric value after `key` in a JSON payload (handles nested objects such as
+/// `{"currentTime":{"currentTime":8580}}`, as Stremio Origin reads them).
+pub fn parse_json_num(payload: &str, key: &str) -> Option<f64> {
+    let mut from = 0;
+    while let Some(i) = payload[from..].find(key) {
+        let rest = payload[from + i + key.len()..].trim_start();
+        let n: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        if let Ok(v) = n.parse() {
+            return Some(v);
+        }
+        from += i + key.len();
+    }
+    None
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveMediaEvent {
+    None,
+    Playing,
+    BufferingStart,
+    BufferingEnd,
+    Paused,
+    Ended,
+    PipelineDied(String),
+    FatalError(String),
+}
+
+/// Classifies a `com.webos.media/subscribe` event payload for a live stream.
+pub fn classify_live_event(payload: &str) -> LiveMediaEvent {
+    if payload.contains("is not running") {
+        return LiveMediaEvent::PipelineDied(short_detail(payload));
+    }
+    if payload.contains("endOfStream") {
+        return LiveMediaEvent::Ended;
+    }
+    let has_no_error = payload.contains("\"No Error\"");
+    let has_error_text = payload.contains("\"errorText\"") && !has_no_error;
+    let has_error_obj = payload.contains("\"error\"") && !has_no_error;
+    let return_false = payload.contains("\"returnValue\":false") || payload.contains("\"returnValue\": false");
+    if has_error_text || has_error_obj || (return_false && !has_no_error) {
+        if let Some(code) = parse_json_num(payload, "\"errorCode\":") {
+            let code_i = code as i64;
+            // Error 200 is unsupported audio (picture continues: Stremio Origin video_webos.c:269);
+            // code 0 with "No Error" is harmless.
+            if code_i == 200 || (code_i == 0 && has_no_error) {
+                return LiveMediaEvent::None;
+            }
+        }
+        return LiveMediaEvent::FatalError(short_detail(payload));
+    }
+    if payload.contains("\"playing\"") {
+        LiveMediaEvent::Playing
+    } else if payload.contains("\"bufferingStart\"") {
+        LiveMediaEvent::BufferingStart
+    } else if payload.contains("\"bufferingEnd\"") {
+        LiveMediaEvent::BufferingEnd
+    } else if payload.contains("\"paused\"") {
+        LiveMediaEvent::Paused
+    } else {
+        LiveMediaEvent::None
+    }
+}
+
+fn short_detail(payload: &str) -> String {
+    payload.replace('\n', " ").chars().take(200).collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchAction {
+    None,
+    Reload,
+    StepDownAndReload,
+    GiveUp,
+}
+
+/// Watches live playback progress (`currentTime` vs proxy `playlist_seq`) and fatal events.
+pub struct LiveWatchdog {
+    seen_time: bool,
+    last_pos: f64,
+    last_pos_ms: u64,
+    stalled_at_seq: Option<u64>,
+    seq_moved_at_ms: Option<u64>,
+    reload_times_ms: Vec<u64>,
+    pub total_reloads: u32,
+}
+
+impl Default for LiveWatchdog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LiveWatchdog {
+    /// Picture must remain still this long (ms) before triggering a reload.
+    pub const STILL_MS: u64 = 10_000;
+    /// Window (ms) in which repeated reloads count toward stepping down / giving up.
+    pub const AGAIN_MS: u64 = 60_000;
+    /// Maximum reloads allowed within `AGAIN_MS` before giving up.
+    pub const MAX_RELOADS_WINDOW: usize = 3;
+    /// Minimum gap (ms) between fatal-event reloads.
+    pub const RELOAD_COOLDOWN_MS: u64 = 5_000;
+    /// Grace period (ms) after proxy resumes advancing so the TV can recover naturally.
+    pub const PROXY_RESUME_GRACE_MS: u64 = 4_000;
+
+    pub fn new() -> Self {
+        Self {
+            seen_time: false,
+            last_pos: -1.0,
+            last_pos_ms: 0,
+            stalled_at_seq: None,
+            seq_moved_at_ms: None,
+            reload_times_ms: Vec::new(),
+            total_reloads: 0,
+        }
+    }
+
+    pub fn reset_for_load(&mut self, now_ms: u64) {
+        self.seen_time = false;
+        self.last_pos = -1.0;
+        self.last_pos_ms = now_ms;
+        self.stalled_at_seq = None;
+        self.seq_moved_at_ms = None;
+    }
+
+    pub fn reset_for_channel(&mut self) {
+        self.reset_for_load(0);
+        self.reload_times_ms.clear();
+        self.total_reloads = 0;
+    }
+
+    pub fn on_time(&mut self, pos_s: f64, now_ms: u64) {
+        self.seen_time = true;
+        if self.last_pos < 0.0 || (pos_s - self.last_pos).abs() > 0.01 {
+            self.last_pos = pos_s;
+            self.last_pos_ms = now_ms;
+            self.stalled_at_seq = None;
+            self.seq_moved_at_ms = None;
+        }
+    }
+
+    pub fn tick(
+        &mut self,
+        now_ms: u64,
+        playing: bool,
+        proxy_seq: u64,
+        fatal_event: bool,
+        can_step_down: bool,
+    ) -> WatchAction {
+        self.reload_times_ms.retain(|&t| now_ms.saturating_sub(t) <= Self::AGAIN_MS);
+        if !playing && !fatal_event {
+            return WatchAction::None;
+        }
+
+        let trigger = if fatal_event {
+            let cooling = self.reload_times_ms.last().is_some_and(|&t| now_ms.saturating_sub(t) < Self::RELOAD_COOLDOWN_MS);
+            if cooling {
+                return WatchAction::None;
+            }
+            true
+        } else if playing && self.seen_time && now_ms.saturating_sub(self.last_pos_ms) >= Self::STILL_MS {
+            let stalled_seq = *self.stalled_at_seq.get_or_insert(proxy_seq);
+            if proxy_seq <= stalled_seq {
+                // Proxy itself has not published new segments (e.g. starved ad break): wait.
+                false
+            } else {
+                let moved_at = *self.seq_moved_at_ms.get_or_insert(now_ms);
+                now_ms.saturating_sub(moved_at) >= Self::PROXY_RESUME_GRACE_MS
+            }
+        } else {
+            false
+        };
+
+        if !trigger {
+            return WatchAction::None;
+        }
+
+        if self.reload_times_ms.len() >= Self::MAX_RELOADS_WINDOW {
+            return WatchAction::GiveUp;
+        }
+        let again = !self.reload_times_ms.is_empty();
+        self.reload_times_ms.push(now_ms);
+        self.total_reloads += 1;
+        self.reset_for_load(now_ms);
+        if again && can_step_down {
+            WatchAction::StepDownAndReload
+        } else {
+            WatchAction::Reload
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_reload_without_seen_time() {
+        let mut wd = LiveWatchdog::new();
+        for t in (0..30_000).step_by(1_000) {
+            assert_eq!(wd.tick(t, true, 10 + t / 2_000, false, true), WatchAction::None);
+        }
+    }
+
+    #[test]
+    fn no_reload_while_proxy_is_frozen_then_reloads_after_grace() {
+        let mut wd = LiveWatchdog::new();
+        wd.on_time(12.0, 1_000);
+        // Picture freezes at t=1_000, proxy also frozen at seq=5: must not reload.
+        assert_eq!(wd.tick(11_000, true, 5, false, true), WatchAction::None);
+        assert_eq!(wd.tick(25_000, true, 5, false, true), WatchAction::None);
+
+        // Proxy resumes advancing at t=26_000: wait 4_000 ms grace before reloading.
+        assert_eq!(wd.tick(26_000, true, 6, false, true), WatchAction::None);
+        assert_eq!(wd.tick(29_999, true, 7, false, true), WatchAction::None);
+        assert_eq!(wd.tick(30_000, true, 7, false, true), WatchAction::Reload);
+    }
+
+    #[test]
+    fn classify_live_events_handles_fatal_and_ignorable() {
+        assert!(matches!(
+            classify_live_event(r#"{"returnValue":false,"errorText":"com.webos.pipeline.1 is not running."}"#),
+            LiveMediaEvent::PipelineDied(_)
+        ));
+        assert_eq!(classify_live_event(r#"{"endOfStream":{}}"#), LiveMediaEvent::Ended);
+        assert!(matches!(
+            classify_live_event(r#"{"errorCode":100,"errorText":"Playing error"}"#),
+            LiveMediaEvent::FatalError(_)
+        ));
+        assert_eq!(
+            classify_live_event(r#"{"errorCode":200,"errorText":"Audio codec unsupported"}"#),
+            LiveMediaEvent::None
+        );
+        assert_eq!(classify_live_event(r#"{"errorCode":0,"errorText":"No Error"}"#), LiveMediaEvent::None);
+        assert_eq!(classify_live_event(r#"{"playing":{}}"#), LiveMediaEvent::Playing);
+    }
+
+    #[test]
+    fn second_freeze_steps_down_and_fourth_gives_up() {
+        let mut wd = LiveWatchdog::new();
+        assert_eq!(wd.tick(1_000, true, 1, true, true), WatchAction::Reload);
+        // Cooldown prevents immediate double reload.
+        assert_eq!(wd.tick(3_000, true, 2, true, true), WatchAction::None);
+        assert_eq!(wd.tick(6_000, true, 3, true, true), WatchAction::StepDownAndReload);
+        assert_eq!(wd.tick(12_000, true, 4, true, true), WatchAction::StepDownAndReload);
+        assert_eq!(wd.tick(18_000, true, 5, true, true), WatchAction::GiveUp);
+    }
+}

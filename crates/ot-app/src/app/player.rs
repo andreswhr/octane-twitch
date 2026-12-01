@@ -14,22 +14,53 @@ impl App {
             return;
         }
         // Focus off the track (Go Back, the avatar, a button): the arrows move it, OK presses it.
-        if shown && self.pl_focus != PlFocus::Knob && k != Key::Back {
+        // Media keys always act on playback.
+        let is_media = matches!(k, Key::Play | Key::Pause | Key::PlayPause | Key::Rewind | Key::FastForward);
+        if shown && self.pl_focus != PlFocus::Knob && k != Key::Back && !is_media {
             self.pl_key(k, player, catalog);
             return;
         }
         match k {
             Key::Up | Key::Down if !shown => self.show_overlay(),
             Key::Up | Key::Down if self.seek.pending.is_none() => self.pl_key(k, player, catalog),
-            Key::Left | Key::Right => {
+            Key::Left | Key::Right | Key::Rewind | Key::FastForward => {
                 self.pl_focus = PlFocus::Knob;
                 if player.duration > 0.0 {
                     self.seek.duration = player.duration;
                 }
                 let now = self.t0.elapsed().as_millis() as u64;
-                self.seek.step(if k == Key::Left { -1 } else { 1 }, player.position, now);
+                let dir = if matches!(k, Key::Left | Key::Rewind) { -1 } else { 1 };
+                self.seek.step(dir, player.position, now);
                 player.pause();
                 self.seek_at = Some(Instant::now());
+                self.show_overlay();
+            }
+            // (bolli mediaKey: Play only resumes, Pause only pauses, the play/pause key toggles; a pending seek is
+            // committed by the keys that play, as OK commits it)
+            Key::Play => {
+                if let Some(to) = self.seek.commit() {
+                    self.seek_to(to, player);
+                    self.seek_at = None;
+                } else if player.paused {
+                    player.resume();
+                }
+                self.show_overlay();
+            }
+            Key::Pause => {
+                if !player.paused {
+                    player.pause();
+                }
+                self.show_overlay();
+            }
+            Key::PlayPause => {
+                if let Some(to) = self.seek.commit() {
+                    self.seek_to(to, player);
+                    self.seek_at = None;
+                } else if player.paused {
+                    player.resume();
+                } else {
+                    player.pause();
+                }
                 self.show_overlay();
             }
             Key::Ok if !shown && self.seek.pending.is_none() && self.skip_muted_to().is_some() => self.skip_muted(player),
@@ -113,10 +144,15 @@ impl App {
             Key::Back => self.leave_player(player),
             // Bolli's live rewind: Left with the overlay hidden, or on the knob, goes back into the broadcast;
             // Up or Down with it hidden show it with focus on the knob.
+            Key::Rewind => {
+                self.show_overlay();
+                self.rewind(player, catalog);
+            }
             Key::Left if !shown || self.pl_focus == PlFocus::Knob => {
                 self.show_overlay();
                 self.rewind(player, catalog);
             }
+            Key::Play | Key::Pause | Key::PlayPause | Key::FastForward => self.show_overlay(),
             Key::Right if shown && self.pl_focus == PlFocus::Knob => self.show_overlay(),
             Key::Up | Key::Down if !shown => {
                 self.pl_focus = PlFocus::Knob;
@@ -214,6 +250,7 @@ impl App {
             self.stalls.high_stay = false;
             player.proxy.set_max_height(self.qpick.or(self.stalls.cap).unwrap_or(1080));
         }
+        self.stalls.wd.reset_for_channel();
         player.play(login);
         player.hold = true;
         self.noted = None;
@@ -369,21 +406,17 @@ impl App {
     pub(super) fn pl_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         self.show_overlay();
         let btns = self.ov_buttons();
-        // (a live stream's track too: its uptime, Left on the knob rewinds)
-        let knob = true;
-        let above = if knob { PlFocus::Knob } else { PlFocus::Back };
         if !self.ov_btn_set || !btns.contains(&self.ov_btn) {
             self.ov_btn = btns.first().copied().unwrap_or(OvBtn::Chat);
             self.ov_btn_set = true;
         }
         let at = btns.iter().position(|b| *b == self.ov_btn).unwrap_or(0);
         match (self.pl_focus, k) {
-            (PlFocus::Back, Key::Down) => self.pl_focus = if knob { PlFocus::Knob } else { PlFocus::Avatar },
-            (PlFocus::Back, Key::Right) if !knob && !btns.is_empty() => self.pl_focus = PlFocus::Btn,
+            (PlFocus::Back, Key::Down) => self.pl_focus = PlFocus::Knob,
             (PlFocus::Back, Key::Ok) => self.leave_player(player),
             (PlFocus::Knob, Key::Up) => self.pl_focus = PlFocus::Back,
             (PlFocus::Knob, Key::Down) => self.pl_focus = PlFocus::Avatar,
-            (PlFocus::Avatar, Key::Up) => self.pl_focus = above,
+            (PlFocus::Avatar, Key::Up) => self.pl_focus = PlFocus::Knob,
             (PlFocus::Avatar, Key::Right) if !btns.is_empty() => self.pl_focus = PlFocus::Btn,
             (PlFocus::Avatar, Key::Ok) => {
                 // bolli: the avatar opens the channel's page.
@@ -394,7 +427,7 @@ impl App {
                 self.playing = None;
                 self.open_profile(&login, catalog);
             }
-            (PlFocus::Btn, Key::Up) => self.pl_focus = above,
+            (PlFocus::Btn, Key::Up) => self.pl_focus = PlFocus::Knob,
             (PlFocus::Btn, Key::Left) if at == 0 => self.pl_focus = PlFocus::Avatar,
             (PlFocus::Btn, Key::Left) => self.ov_btn = btns[at - 1],
             (PlFocus::Btn, Key::Right) if at + 1 < btns.len() => self.ov_btn = btns[at + 1],
@@ -447,23 +480,24 @@ impl App {
             (Some(i), Key::Down) if i + 1 < rows.len() => self.opt_focus = Some(i + 1),
             (None, Key::Down) => self.opt_focus = Some(0),
             (None, Key::Ok) | (_, Key::Back) => self.back_to_player(player),
-            (Some(i), Key::Ok) => match rows[i] {
-                Opt::ChatSettings => {
+            (Some(i), Key::Ok) => match rows.get(i).copied() {
+                None => {}
+                Some(Opt::ChatSettings) => {
                     // bolli: back to the player, the chat's settings over it.
                     self.back_to_player(player);
                     self.chatset_back = Screen::Player;
                     self.chatset = Some(crate::chatset::ChatSettings::open());
                     self.screen = Screen::ChatSettings;
                 }
-                Opt::ReportVideo => {
+                Some(Opt::ReportVideo) => {
                     let id = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
                     self.open_qr("Report Video?", "Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser", &format!("https://www.twitch.tv/videos/{id}"));
                 }
-                Opt::ReportChannel => {
+                Some(Opt::ReportChannel) => {
                     let login = self.play_login();
                     self.open_qr("Report Channel?", "Scan the QR code to open the reporting flow on your mobile device", &format!("https://www.twitch.tv/{login}/report"));
                 }
-                Opt::NotInterested => {
+                Some(Opt::NotInterested) => {
                     if self.account.is_none() {
                         // bolli askNotInterested: a guest signs in first.
                         self.keep_position(player);
@@ -530,6 +564,8 @@ impl App {
                 let _ = self.prefs.save(&self.data_dir);
                 if let Some(c) = self.playing.clone() {
                     if c.kind == Kind::Stream {
+                        self.stalls.high_off = None;
+                        self.stalls.high_stay = false;
                         player.proxy.set_max_height(self.qpick.or(self.stalls.cap).unwrap_or(1080));
                         player.play(&c.id);
                     } else {
@@ -577,11 +613,6 @@ impl App {
         crate::plane::set(v.x as i32, v.y as i32, v.w as i32, v.h as i32);
     }
 
-    /// The channel of what plays (for the gate, asked once per channel) and the name its prompts say.
-    pub(super) fn playing_channel(&self) -> String {
-        self.playing.as_ref().map(|c| if c.login.is_empty() { c.id.clone() } else { c.login.clone() }).unwrap_or_default()
-    }
-
     /// The gate's answer for what plays: it plays, or Twitch's gate shows (bolli player.ts decideGate, gateModel).
     pub(super) fn decide_gate(&mut self, id: String, g: Option<GateInfo>, player: &mut Player) {
         if self.gating != Gating::Waiting(id.clone()) || !self.playing.as_ref().is_some_and(|c| c.id == id) {
@@ -589,7 +620,7 @@ impl App {
         }
         // Not asked (the network): it plays, and Twitch's refusal, if any, comes from the playback.
         let g = g.unwrap_or_default();
-        let login = self.playing_channel();
+        let login = self.play_login();
         if gate::passes(&g, self.prefs.mature_warning, self.gate_ok.contains(&login.to_lowercase())) {
             self.gating = Gating::Open;
             player.hold = false;
@@ -622,7 +653,7 @@ impl App {
         }
         player.stop();
         let live = self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
-        let name = self.playing_channel();
+        let name = self.play_login();
         if live && f == Failure::Offline {
             self.show_prompt("This stream has ended.", &format!("{name} is offline now."), vec![(format!("Go to {name}'s profile"), Act::Profile), ("Go to home".into(), Act::Home)]);
             return;
@@ -642,6 +673,7 @@ impl App {
             unsafe { crate::ffi::SDL_StopTextInput() };
         }
         self.keep_position(player);
+        self.stalls.wd.reset_for_channel();
         self.rw.behind = None;
         if !self.give_back_preview(player) {
             player.stop();

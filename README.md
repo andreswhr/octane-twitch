@@ -82,8 +82,10 @@ token is kept only on your TV.
 It was tested on a rooted TV with the Homebrew Channel. Developer Mode should work too, but it hasn't been verified.
 
 ### How do I update?
-Download the new `.ipk` from [Releases](../../releases) and install it over the old one. If you add this repository as
-a source in the Homebrew Channel, you can also update from there.
+On a TV with the Homebrew Channel, open **Settings › Updates**: it finds the newest release and, after asking,
+installs it (the app closes while it installs; open it again). Otherwise, download the new `.ipk` from
+[Releases](../../releases) and install it over the old one. If you add this repository as a source in the Homebrew
+Channel, you can also update from there.
 
 ## I want to see what it looks like!
 
@@ -162,7 +164,7 @@ Useful launch parameters:
 - `{"clip":"<slug>"}` — open a clip directly
 - `{"tab":"favorites"}` — open a top-level tab directly
 - `{"mute":true}` — mute the app's own media pipeline
-- `{"keys":"down,right,ok"}` — replay remote key presses in sequence
+- `{"keys":"down,right,ok"}` — replay remote key presses in sequence (requires a test build: `OT_FEATURES=ot-app/test-hooks`)
 
 Runtime status and logs are written on the TV to `/tmp/octane-twitch/status.json` and `/tmp/octane-twitch/app.log`.
 
@@ -183,9 +185,9 @@ Credits and references:
 
 - [ytnative](https://github.com/danzig666/ytnative) — link-only build stubs and IPK packaging
 - [plx-native](https://github.com/GLinnik21/plx-native) — upstream basis for ytnative's native webOS media components
-- [bolli-twitch](https://github.com/aktiwers/bolli-twitch) — ported flows, screens, and UI strings
-- [Twitch AdFree for webOS](https://github.com/adamff-dev/twitch-adfree-webos) — webOS Twitch reference
-- [SmartTwitchTV](https://github.com/fgl27/SmartTwitchTV) — Twitch TV client reference
-- [Stremio Origin](https://github.com/stremio-origin/webos) — visual style and native GLES2 UI renderer reference
+- [bolli-twitch](https://github.com/aktiwers/bolli-twitch) — ported flows, screens, and UI strings (GPL-3.0)
+- [Twitch AdFree for webOS](https://github.com/adamff-dev/twitch-adfree-webos) — webOS Twitch reference (GPL-3.0)
+- [SmartTwitchTV](https://github.com/fgl27/SmartTwitchTV) — Twitch TV client reference (GPL-3.0)
+- [Stremio Origin](https://github.com/stremio-origin/webos) — visual style and native GLES2 UI renderer reference (GPL-3.0)
 - [Twemoji](https://github.com/jdecked/twemoji) — emoji graphics shown in chat (CC-BY 4.0)
 - [Inter](https://github.com/rsms/inter) — bundled UI font (SIL Open Font License 1.1, [crates/ot-app/pkg/LICENSE-Inter.txt](crates/ot-app/pkg/LICENSE-Inter.txt))

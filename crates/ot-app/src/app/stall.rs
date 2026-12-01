@@ -29,16 +29,30 @@ pub(super) struct Stalls {
     /// When the 1440p came back after a break; a break again soon after: this stream stays at the guest's qualities.
     high_back: Option<Instant>,
     pub(super) high_stay: bool,
+    pub(super) wd: ot_core::watchdog::LiveWatchdog,
 }
 
 impl Default for Stalls {
     fn default() -> Self {
-        Stalls { seen: 0, settle: Instant::now(), pos: 0.0, last: None, cap: None, fake: 0, high_off: None, saw_break: false, high_back: None, high_stay: false }
+        Stalls {
+            seen: 0,
+            settle: Instant::now(),
+            pos: 0.0,
+            last: None,
+            cap: None,
+            fake: 0,
+            high_off: None,
+            saw_break: false,
+            high_back: None,
+            high_stay: false,
+            wd: ot_core::watchdog::LiveWatchdog::new(),
+        }
     }
 }
 
 impl App {
     /// Test hook {"stalls":N}.
+    #[cfg(feature = "test-hooks")]
     pub fn fake_stalls(&mut self, n: u32) {
         self.stalls.fake = n;
     }
@@ -58,15 +72,44 @@ impl App {
             st.settle = Instant::now();
         }
         st.pos = player.position;
-        if !stalled || !playing || st.settle.elapsed() < SETTLE {
-            return;
-        }
         let close = st.last.is_some_and(|t| t.elapsed() < STALL_WINDOW);
-        st.last = Some(Instant::now());
-        crate::log(&format!("stall: the picture waits{}", if close { " (twice)" } else { "" }));
-        if close && self.qpick.is_none() && self.playing.as_ref().is_some_and(|c| c.kind != Kind::Clip) {
-            self.stalls.last = None;
-            self.step_down(player);
+        if stalled && playing && st.settle.elapsed() >= SETTLE {
+            st.last = Some(Instant::now());
+            crate::log(&format!("stall: the picture waits{}", if close { " (twice)" } else { "" }));
+            if close && self.qpick.is_none() && self.playing.as_ref().is_some_and(|c| c.kind != Kind::Clip) {
+                self.stalls.last = None;
+                self.step_down(player);
+            }
+        }
+        if self.screen == Screen::Player
+            && self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream)
+            && !player.is_vod()
+            && self.gating == Gating::Open
+        {
+            let now_ms = self.t0.elapsed().as_millis() as u64;
+            if player.seen_time && player.last_pos_at.is_some() {
+                self.stalls.wd.on_time(player.position, now_ms);
+            }
+            let fatal = player.live_fatal.take();
+            let playing_live = player.phase == Phase::Playing && !player.paused;
+            match self.stalls.wd.tick(now_ms, playing_live, player.proxy.playlist_seq(), fatal.is_some(), self.qpick.is_none()) {
+                ot_core::watchdog::WatchAction::None => {}
+                ot_core::watchdog::WatchAction::Reload => {
+                    let why = fatal.as_deref().unwrap_or("picture still");
+                    player.reload_pipeline(why);
+                }
+                ot_core::watchdog::WatchAction::StepDownAndReload => {
+                    crate::log("stall: stepping down after repeated live freezes");
+                    if !self.step_down(player) {
+                        let why = fatal.as_deref().unwrap_or("picture still");
+                        player.reload_pipeline(why);
+                    }
+                }
+                ot_core::watchdog::WatchAction::GiveUp => {
+                    crate::log("stall: live playback failed after repeated reloads");
+                    player.fail("Playback stopped responding.");
+                }
+            }
         }
     }
 
@@ -100,7 +143,7 @@ impl App {
             // (the guest's session is published within a moment: what showed before is the 1440p's)
             Some(t) if !self.stalls.high_stay && t.elapsed() >= SETTLE => {
                 self.stalls.saw_break |= player.in_break();
-                let over = (self.stalls.saw_break && !player.in_break()) || t.elapsed() >= Duration::from_secs(60);
+                let over = (self.stalls.saw_break && !player.in_break()) || (!self.stalls.saw_break && t.elapsed() >= Duration::from_secs(60));
                 if over {
                     crate::log("high: the break is over: back to the 1440p");
                     self.stalls.high_off = None;
@@ -114,7 +157,7 @@ impl App {
     }
 
     /// Auto one quality below the one playing, for the rest of the run.
-    fn step_down(&mut self, player: &mut Player) {
+    fn step_down(&mut self, player: &mut Player) -> bool {
         let live = self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
         let heights: Vec<u32> = if live {
             player.proxy.qualities().0.iter().map(|q| q.1).collect()
@@ -129,7 +172,7 @@ impl App {
             // (Auto on a past broadcast plays its best, or under the run's ceiling)
             self.vod_q.iter().find(|q| self.stalls.cap.is_none_or(|c| q.1 <= c)).map(|q| q.1).unwrap_or(0)
         };
-        let Some(lower) = heights.iter().copied().filter(|h| *h > 0 && *h < now).max() else { return };
+        let Some(lower) = heights.iter().copied().filter(|h| *h > 0 && *h < now).max() else { return false };
         crate::log(&format!("stall: Auto steps down from {now}p to {lower}p"));
         self.stalls.cap = Some(lower);
         if live {
@@ -141,5 +184,6 @@ impl App {
             let at = player.position;
             player.play_url(&url, true, at);
         }
+        true
     }
 }

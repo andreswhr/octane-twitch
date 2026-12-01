@@ -1,44 +1,44 @@
-# Real Twitch IRC lines captured 2026-11-27 from live public channels (zackrawrr, jynxzi, alanzoka, stableronaldo, jltomy, ravshann, primevideo),
+# Real Twitch IRC lines captured 2026-11-27 from live public channels (anonymized as channel_a..channel_g),
 # plus protocol-accurate Twitch IRCv3 lines for rare events (emoji_before_emote, raid, announcement, notice) to guarantee full test coverage.
 
 # 1. PRIVMSG with missing color (real capture)
-@badge-info=;badges=ewc-2026-bronze/1;client-nonce=ce5fbbd89f644fb891482630fd62b6e6;color=;display-name=viewer7;emotes=;first-msg=0;flags=;id=191f0582-5b65-4796-bd34-effa50845362;mod=0;returning-chatter=0;room-id=552120296;subscriber=0;tmi-sent-ts=1795817188111;turbo=0;user-id=900009;user-type= :viewer7!viewer7@viewer7.tmi.twitch.tv PRIVMSG #zackrawrr :pincher
+@badge-info=;badges=ewc-2026-bronze/1;client-nonce=ce5fbbd89f644fb891482630fd62b6e6;color=;display-name=viewer7;emotes=;first-msg=0;flags=;id=191f0582-5b65-4796-bd34-effa50845362;mod=0;returning-chatter=0;room-id=900001;subscriber=0;tmi-sent-ts=1795817188111;turbo=0;user-id=900009;user-type= :viewer7!viewer7@viewer7.tmi.twitch.tv PRIVMSG #channel_a :pincher
 
 # 2. PRIVMSG with Twitch emote LUL (real capture)
-@badge-info=;badges=miami-chain/1;client-nonce=3977ca01024f4b5a831dfe0747edee7c;color=#00FF7F;display-name=viewer5;emote-only=1;emotes=425618:0-2;first-msg=0;flags=;id=664f65de-4118-4e65-a9aa-6d7993325ba7;mod=0;returning-chatter=0;room-id=552120296;subscriber=0;tmi-sent-ts=1795816925344;turbo=0;user-id=900002;user-type= :viewer5!viewer5@viewer5.tmi.twitch.tv PRIVMSG #zackrawrr :LUL
+@badge-info=;badges=miami-chain/1;client-nonce=3977ca01024f4b5a831dfe0747edee7c;color=#00FF7F;display-name=viewer5;emote-only=1;emotes=425618:0-2;first-msg=0;flags=;id=664f65de-4118-4e65-a9aa-6d7993325ba7;mod=0;returning-chatter=0;room-id=900001;subscriber=0;tmi-sent-ts=1795816925344;turbo=0;user-id=900002;user-type= :viewer5!viewer5@viewer5.tmi.twitch.tv PRIVMSG #channel_a :LUL
 
 # 3. PRIVMSG with repeated emotesv2 emote (real capture)
-@badge-info=;badges=diamond-chain/1;client-nonce=EC8DF27A-1EDA-4A6A-9A24-5EAB3FAE1B58;color=#FF69B4;display-name=viewer2;emote-only=1;emotes=emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7:0-8,10-18,20-28,30-38,40-48,50-58;first-msg=0;flags=;id=813946d9-4f52-48e1-80a9-da4814585d4a;mod=0;returning-chatter=0;room-id=92048793;subscriber=0;tmi-sent-ts=1795817188411;turbo=0;user-id=900010;user-type= :viewer2!viewer2@viewer2.tmi.twitch.tv PRIVMSG #ravshann :DinoDance DinoDance DinoDance DinoDance DinoDance DinoDance
+@badge-info=;badges=diamond-chain/1;client-nonce=EC8DF27A-1EDA-4A6A-9A24-5EAB3FAE1B58;color=#FF69B4;display-name=viewer2;emote-only=1;emotes=emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7:0-8,10-18,20-28,30-38,40-48,50-58;first-msg=0;flags=;id=813946d9-4f52-48e1-80a9-da4814585d4a;mod=0;returning-chatter=0;room-id=900002;subscriber=0;tmi-sent-ts=1795817188411;turbo=0;user-id=900010;user-type= :viewer2!viewer2@viewer2.tmi.twitch.tv PRIVMSG #channel_b :DinoDance DinoDance DinoDance DinoDance DinoDance DinoDance
 
 # 4. PRIVMSG with astral emojis BEFORE a Twitch emote (Unicode code-point offsets, plus 7TV word emote KEKW)
-@badge-info=subscriber/6;badges=subscriber/6;color=#1E90FF;display-name=viewer3;emotes=25:3-7;id=a1b2c3d4-0001-4000-8000-000000000001;room-id=552120296;tmi-sent-ts=1795817200000;user-id=900003 :viewer3!viewer3@viewer3.tmi.twitch.tv PRIVMSG #zackrawrr :🔥🔥 Kappa KEKW
+@badge-info=subscriber/6;badges=subscriber/6;color=#1E90FF;display-name=viewer3;emotes=25:3-7;id=a1b2c3d4-0001-4000-8000-000000000001;room-id=900001;tmi-sent-ts=1795817200000;user-id=900003 :viewer3!viewer3@viewer3.tmi.twitch.tv PRIVMSG #channel_a :🔥🔥 Kappa KEKW
 
 # 5. PRIVMSG reply with reply-parent-* tags (real capture)
-@badge-info=predictions/JOBLIFE,subscriber/21;badges=predictions/blue-1,subscriber/18,pichu/1;client-nonce=04fe8926ac0a4924ba24ab17c77cb20b;color=#DAA520;display-name=viewer1;emotes=;first-msg=0;flags=;id=c7fcae68-e04f-44ad-a11c-5ee2b62c7b0a;mod=0;reply-parent-display-name=viewer8;reply-parent-msg-body=haven\smap\sdefense\s?;reply-parent-msg-id=3c281c66-ec9a-499f-858c-4527120947ec;reply-parent-user-id=900011;reply-parent-user-login=viewer8;reply-thread-parent-display-name=viewer8;reply-thread-parent-msg-id=3c281c66-ec9a-499f-858c-4527120947ec;reply-thread-parent-user-id=900011;reply-thread-parent-user-login=viewer8;returning-chatter=0;room-id=155601320;subscriber=1;tmi-sent-ts=1795817188602;turbo=0;user-id=900006;user-type= :viewer1!viewer1@viewer1.tmi.twitch.tv PRIVMSG #jltomy :@viewer8 Attaque
+@badge-info=predictions/JOBLIFE,subscriber/21;badges=predictions/blue-1,subscriber/18,pichu/1;client-nonce=04fe8926ac0a4924ba24ab17c77cb20b;color=#DAA520;display-name=viewer1;emotes=;first-msg=0;flags=;id=c7fcae68-e04f-44ad-a11c-5ee2b62c7b0a;mod=0;reply-parent-display-name=viewer8;reply-parent-msg-body=haven\smap\sdefense\s?;reply-parent-msg-id=3c281c66-ec9a-499f-858c-4527120947ec;reply-parent-user-id=900011;reply-parent-user-login=viewer8;reply-thread-parent-display-name=viewer8;reply-thread-parent-msg-id=3c281c66-ec9a-499f-858c-4527120947ec;reply-thread-parent-user-id=900011;reply-thread-parent-user-login=viewer8;returning-chatter=0;room-id=900003;subscriber=1;tmi-sent-ts=1795817188602;turbo=0;user-id=900006;user-type= :viewer1!viewer1@viewer1.tmi.twitch.tv PRIVMSG #channel_c :@viewer8 Attaque
 
 # 6. PRIVMSG /me ACTION with link (real capture)
-@badge-info=;badges=moderator/1,bot-badge/1;color=#1976D2;display-name=viewer4;emotes=;first-msg=0;flags=;id=db2eb217-8148-4ec0-bfa4-a40bac5e836b;mod=1;returning-chatter=0;room-id=246450563;subscriber=0;tmi-sent-ts=1795817194897;turbo=0;user-id=900007;user-type=mod :viewer4!viewer4@viewer4.tmi.twitch.tv PRIVMSG #stableronaldo :ACTION 🔵  JOIN THE STABLE COMMUNITY https://x.com/i/communities/1863444310034702669 🔵
+@badge-info=;badges=moderator/1,bot-badge/1;color=#1976D2;display-name=viewer4;emotes=;first-msg=0;flags=;id=db2eb217-8148-4ec0-bfa4-a40bac5e836b;mod=1;returning-chatter=0;room-id=900004;subscriber=0;tmi-sent-ts=1795817194897;turbo=0;user-id=900007;user-type=mod :viewer4!viewer4@viewer4.tmi.twitch.tv PRIVMSG #channel_d :ACTION 🔵  JOIN THE COMMUNITY https://example.com/community 🔵
 
 # 7. PRIVMSG bits cheer (real capture)
-@badge-info=subscriber/1;badges=subscriber/0,sub-gift-leader/3;bits=100;color=;display-name=viewer6;emotes=;first-msg=0;flags=;id=e8591b12-e3c6-4a11-9ecb-6496576b39bf;mod=0;returning-chatter=0;room-id=411377640;subscriber=1;tmi-sent-ts=1795817193177;turbo=0;user-id=900005;user-type= :viewer6!viewer6@viewer6.tmi.twitch.tv PRIVMSG #jynxzi :Cheer100
+@badge-info=subscriber/1;badges=subscriber/0,sub-gift-leader/3;bits=100;color=;display-name=viewer6;emotes=;first-msg=0;flags=;id=e8591b12-e3c6-4a11-9ecb-6496576b39bf;mod=0;returning-chatter=0;room-id=900005;subscriber=1;tmi-sent-ts=1795817193177;turbo=0;user-id=900005;user-type= :viewer6!viewer6@viewer6.tmi.twitch.tv PRIVMSG #channel_e :Cheer100
 
 # 8. USERNOTICE resub with Prime (real capture)
-@badge-info=subscriber/37;badges=subscriber/36,pichu/1;color=#5F9EA0;display-name=viewer11;emotes=;flags=;id=c1690479-3319-4590-a78a-b76a023ff68c;login=viewer11;mod=0;msg-id=resub;msg-param-cumulative-months=37;msg-param-months=0;msg-param-multimonth-duration=1;msg-param-multimonth-tenure=0;msg-param-should-share-streak=0;msg-param-sub-plan-name=alanzoka;msg-param-sub-plan=Prime;msg-param-was-gifted=false;room-id=38244180;subscriber=1;system-msg=viewer11\ssubscribed\swith\sPrime.\sThey've\ssubscribed\sfor\s37\smonths!;tmi-sent-ts=1795817188746;user-id=900008;user-type=;vip=0 :tmi.twitch.tv USERNOTICE #alanzoka
+@badge-info=subscriber/37;badges=subscriber/36,pichu/1;color=#5F9EA0;display-name=viewer11;emotes=;flags=;id=c1690479-3319-4590-a78a-b76a023ff68c;login=viewer11;mod=0;msg-id=resub;msg-param-cumulative-months=37;msg-param-months=0;msg-param-multimonth-duration=1;msg-param-multimonth-tenure=0;msg-param-should-share-streak=0;msg-param-sub-plan-name=channel_f;msg-param-sub-plan=Prime;msg-param-was-gifted=false;room-id=900006;subscriber=1;system-msg=viewer11\ssubscribed\swith\sPrime.\sThey've\ssubscribed\sfor\s37\smonths!;tmi-sent-ts=1795817188746;user-id=900008;user-type=;vip=0 :tmi.twitch.tv USERNOTICE #channel_f
 
 # 9. USERNOTICE raid (Twitch IRCv3 wire format)
-@badge-info=;badges=;color=#9ACD32;display-name=viewer10;emotes=;flags=;id=a1b2c3d4-0002-4000-8000-000000000002;login=viewer10;mod=0;msg-id=raid;msg-param-displayName=viewer10;msg-param-login=viewer10;msg-param-viewerCount=420;room-id=552120296;subscriber=0;system-msg=420\sraiders\sfrom\sviewer10\shave\sjoined!;tmi-sent-ts=1795817205000;user-id=900012;user-type= :tmi.twitch.tv USERNOTICE #zackrawrr
+@badge-info=;badges=;color=#9ACD32;display-name=viewer10;emotes=;flags=;id=a1b2c3d4-0002-4000-8000-000000000002;login=viewer10;mod=0;msg-id=raid;msg-param-displayName=viewer10;msg-param-login=viewer10;msg-param-viewerCount=420;room-id=900001;subscriber=0;system-msg=420\sraiders\sfrom\sviewer10\shave\sjoined!;tmi-sent-ts=1795817205000;user-id=900012;user-type= :tmi.twitch.tv USERNOTICE #channel_a
 
 # 10. USERNOTICE announcement (Twitch IRCv3 wire format)
-@badge-info=;badges=moderator/1;color=#00FF7F;display-name=viewer9;emotes=;flags=;id=a1b2c3d4-0003-4000-8000-000000000003;login=viewer9;mod=1;msg-id=announcement;msg-param-color=PURPLE;room-id=552120296;subscriber=1;system-msg=;tmi-sent-ts=1795817206000;user-id=900001;user-type=mod :tmi.twitch.tv USERNOTICE #zackrawrr :Remember to stay hydrated!
+@badge-info=;badges=moderator/1;color=#00FF7F;display-name=viewer9;emotes=;flags=;id=a1b2c3d4-0003-4000-8000-000000000003;login=viewer9;mod=1;msg-id=announcement;msg-param-color=PURPLE;room-id=900001;subscriber=1;system-msg=;tmi-sent-ts=1795817206000;user-id=900001;user-type=mod :tmi.twitch.tv USERNOTICE #channel_a :Remember to stay hydrated!
 
 # 11. CLEARMSG single message delete (real capture)
-@login=viewer12;room-id=155601320;target-msg-id=09257e23-6369-483d-ba40-229635d8d60e;tmi-sent-ts=1795817210548 :tmi.twitch.tv CLEARMSG #jltomy :FF
+@login=viewer12;room-id=900003;target-msg-id=09257e23-6369-483d-ba40-229635d8d60e;tmi-sent-ts=1795817210548 :tmi.twitch.tv CLEARMSG #channel_c :FF
 
 # 12. CLEARCHAT timeout (real capture)
-@ban-duration=30;room-id=411377640;target-user-id=900004;tmi-sent-ts=1795817190431 :tmi.twitch.tv CLEARCHAT #jynxzi :tvxlyyy
+@ban-duration=30;room-id=900005;target-user-id=900004;tmi-sent-ts=1795817190431 :tmi.twitch.tv CLEARCHAT #channel_e :viewer13
 
 # 13. ROOMSTATE (real capture)
-@emote-only=0;followers-only=10;r9k=1;room-id=168843586;slow=0;subs-only=0 :tmi.twitch.tv ROOMSTATE #primevideo
+@emote-only=0;followers-only=10;r9k=1;room-id=900007;slow=0;subs-only=0 :tmi.twitch.tv ROOMSTATE #channel_g
 
 # 14. NOTICE slow mode / auth notice (Twitch IRCv3 wire format)
-@msg-id=slow_on :tmi.twitch.tv NOTICE #zackrawrr :This room is now in slow mode. You may send messages every 10 seconds.
+@msg-id=slow_on :tmi.twitch.tv NOTICE #channel_a :This room is now in slow mode. You may send messages every 10 seconds.

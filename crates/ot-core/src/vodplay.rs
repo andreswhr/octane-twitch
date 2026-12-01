@@ -30,7 +30,7 @@ pub const SEEK_SPEED_UP_MS: u64 = 400;
 pub const SEEK_DOUBLE_MS: u64 = 300;
 
 /// One downloadable MP4 quality of a clip (`api/clip.ts` `clipFiles`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ClipQuality {
     /// Twitch quality label, e.g. `"1080p60"`, `"720p60"`, `"480p"`, `"360p"`.
     pub name: String,
@@ -41,6 +41,19 @@ pub struct ClipQuality {
     pub source_url: String,
     /// Signed MP4 URL carrying `sig` and `token` (never log or print).
     pub signed_url: String,
+}
+
+impl std::fmt::Debug for ClipQuality {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClipQuality")
+            .field("name", &self.name)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("fps", &self.fps)
+            .field("source_url", &self.source_url)
+            .field("signed_url", &"<redacted>")
+            .finish()
+    }
 }
 
 /// Resolved clip playback bundle (`api/clip.ts` `ClipFile`).
@@ -428,5 +441,19 @@ mod tests {
         assert_eq!(tr.commit(), Some(0.0));
         // Clamp to duration on right.
         assert_eq!(tr.step(1, 598.0, 4000), 600.0);
+    }
+
+    #[test]
+    fn clip_quality_debug_redacts_signed_url() {
+        let cq = ClipQuality {
+            name: "1080p60".into(),
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            source_url: "https://cdn.example/clip.mp4".into(),
+            signed_url: "https://cdn.example/clip.mp4?sig=secret&token=tok".into(),
+        };
+        let s = format!("{cq:?}");
+        assert!(!s.contains("secret") && !s.contains("tok") && s.contains("https://cdn.example/clip.mp4"));
     }
 }

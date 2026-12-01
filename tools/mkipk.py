@@ -1,10 +1,11 @@
 """Build the webOS .ipk from the cross-built binary, without LG's SDK.
 
-usage: python tools/mkipk.py <binary> <out-dir>
-Writes <out-dir>/<id>_<version>_arm.ipk (an `ar` archive: debian-binary, control.tar.gz, data.tar.gz
-with usr/palm/applications/<id>/...) and <id>.manifest.json for the Homebrew Channel. Also checks the binary's
-DT_NEEDED against ci/expected-dt-needed.txt.
+usage: python tools/mkipk.py [--suffix <name>] [--no-manifest] <binary> <out-dir>
+Writes <out-dir>/<id>_<version>_arm[-<suffix>].ipk (an `ar` archive: debian-binary, control.tar.gz,
+data.tar.gz with usr/palm/applications/<id>/...) and <id>.manifest.json for the Homebrew Channel
+(unless --no-manifest). Also checks the binary's DT_NEEDED against ci/expected-dt-needed.txt.
 """
+import argparse
 import gzip
 import hashlib
 import io
@@ -73,7 +74,13 @@ def ar(members):
 
 
 def main():
-    binary, outdir = sys.argv[1], Path(sys.argv[2])
+    ap = argparse.ArgumentParser(description="Build a webOS .ipk from a cross-built binary.")
+    ap.add_argument("binary")
+    ap.add_argument("outdir")
+    ap.add_argument("--suffix", default="", help="Optional filename/description suffix (e.g. debug)")
+    ap.add_argument("--no-manifest", action="store_true", help="Do not write <id>.manifest.json")
+    args = ap.parse_args()
+    binary, outdir = args.binary, Path(args.outdir)
     need = dt_needed(binary)
     want = [l.strip() for l in (ROOT / "ci" / "expected-dt-needed.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
     print("DT_NEEDED:", ", ".join(need))
@@ -91,18 +98,21 @@ def main():
     for f in sorted(PKG.iterdir()):
         if f.name != "appinfo.json" and f.is_file():
             files.append((base + f.name, f.read_bytes(), 0o644))
+    desc = f"{info['title']} ({args.suffix})" if args.suffix else info["title"]
     control = (f"Package: {app_id}\nVersion: {ver}\nSection: misc\nPriority: optional\nArchitecture: arm\n"
                f"Installed-Size: {sum(len(d) for _, d, _ in files) // 1024}\nMaintainer: octane-twitch\n"
-               f"Description: {info['title']}\nwebOS-Package-Format-Version: 2\nwebOS-Packager-Version: x.y.x\n")
+               f"Description: {desc}\nwebOS-Package-Format-Version: 2\nwebOS-Packager-Version: x.y.x\n")
     ipk = ar([("debian-binary", b"2.0\n"), ("control.tar.gz", tar_gz([("control", control.encode(), 0o644)])),
               ("data.tar.gz", tar_gz(files, extra_dirs=[base + "data"]))])
     outdir.mkdir(parents=True, exist_ok=True)
-    out = outdir / f"{app_id}_{ver}_arm.ipk"
+    name = f"{app_id}_{ver}_arm-{args.suffix}.ipk" if args.suffix else f"{app_id}_{ver}_arm.ipk"
+    out = outdir / name
     out.write_bytes(ipk)
     print(f"wrote {out} ({len(ipk) // 1024} KB)")
-    man = outdir / f"{app_id}.manifest.json"
-    man.write_text(json.dumps(manifest(info, out.name, ipk, sum(len(d) for _, d, _ in files)), indent=2) + "\n")
-    print(f"wrote {man}")
+    if not args.no_manifest:
+        man = outdir / f"{app_id}.manifest.json"
+        man.write_text(json.dumps(manifest(info, out.name, ipk, sum(len(d) for _, d, _ in files)), indent=2) + "\n")
+        print(f"wrote {man}")
 
 
 def manifest(info, ipk_name, ipk, installed_size):

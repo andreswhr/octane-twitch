@@ -4,7 +4,9 @@ use super::*;
 
 impl App {
     pub(super) fn draw_player(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, player: &Player) {
-        let Some(c) = self.playing.clone() else { return };
+        if self.playing.is_none() {
+            return;
+        }
         let acc = self.accent.cur;
         let chat = self.chat.is_some();
         // The picture's place as the live chat settings leave it (beside the chat, or the screen), black around it.
@@ -17,7 +19,8 @@ impl App {
             g.rect(vx + vw, vy, W - vx - vw, vh, rgba(0, 0, 0, 255));
         }
         if player.phase == Phase::Loading {
-            if let Some(tex) = img.get(&c.image) {
+            let cover = self.playing.as_ref().map(|c| c.image.as_str()).unwrap_or("");
+            if let Some(tex) = img.get(cover) {
                 g.image(tex, vx, vy, vw, vh, 0.0, 0xff707070);
             } else {
                 g.rect(vx, vy, vw, vh, BG);
@@ -35,6 +38,7 @@ impl App {
         }
         let vr = vx + vw;
         if Instant::now() < self.overlay_until {
+            let Some(c) = self.playing.clone() else { return };
             g.grad_v(0.0, H - 340.0, vr, 340.0, rgba(0, 0, 0, 0), rgba(8, 8, 14, 225));
             g.grad_v(0.0, 0.0, vr, 150.0, rgba(8, 8, 14, 175), rgba(0, 0, 0, 0));
 
@@ -429,6 +433,7 @@ impl App {
             ly += 12.0;
         }
         let by = ly.max(520.0) + 40.0;
+        self.draw_update_bar(g, 860.0, by);
         let mut x = 860.0;
         for (i, (label, _)) in self.prompt.buttons.iter().enumerate() {
             let w = t.measure(label, 27, Weight::Bold) + 64.0;

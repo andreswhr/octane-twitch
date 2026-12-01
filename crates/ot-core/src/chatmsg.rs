@@ -4,7 +4,7 @@
 //! `connection.ts` and `emotes.ts`.
 
 use crate::emotes::{Emote, Provider};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Twitch's default username color when a sender has none (`chat/parse.ts` `DEFAULT_COLOR`).
 pub const DEFAULT_COLOR: &str = "#efeff1";
@@ -31,12 +31,6 @@ pub const SILENCE_MS: u64 = 310_000;
 const LINK_TLDS: &[&str] = &[
     "com", "net", "org", "tv", "gg", "io", "me", "co", "uk", "de", "fr", "es", "it", "nl", "se", "no", "dk", "fi",
     "pl", "ru", "jp", "kr", "br", "ca", "au", "ly", "be", "gl", "to", "app", "dev", "xyz", "info",
-];
-
-/// Twitch global emotes whose camelCase spelling looks like a channel-prefix emote (`emote-kinds.ts`).
-const GLOBAL_LIKE_EMOTES: &[&str] = &[
-    "imGlitch", "pastaThat", "copyThis", "cmonBruh", "twitchRaid", "bleedPurple", "duDudu", "riPepperonis", "mcaT",
-    "panicBasket",
 ];
 
 // ---------------------------------------------------------------------------
@@ -377,51 +371,7 @@ pub enum ChatEvent {
     Joined(String),
 }
 
-/// Emote classification from bolli `chat/emote-kinds.ts`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EmoteKind {
-    Twitch,
-    Channel,
-    Other,
-    Word,
-}
-
-/// Classifies a Twitch emote given the watched channel's own emote ids (`emote-kinds.ts` `twitchKind`).
-pub fn twitch_emote_kind(id: &str, name: &str, own_ids: Option<&HashSet<String>>) -> EmoteKind {
-    let Some(own) = own_ids else {
-        return EmoteKind::Twitch;
-    };
-    if own.contains(id) {
-        return EmoteKind::Channel;
-    }
-    // Channel-points modified emote: `<base_id>_XX`
-    if id.len() > 3 && id.as_bytes()[id.len() - 3] == b'_' && own.contains(&id[..id.len() - 3]) {
-        return EmoteKind::Channel;
-    }
-    if is_channel_emote_name(name) && !GLOBAL_LIKE_EMOTES.contains(&name) {
-        EmoteKind::Other
-    } else {
-        EmoteKind::Twitch
-    }
-}
-
-/// Matches `^[0-9]*[a-z][a-z0-9]*[A-Z0-9]` (`emote-kinds.ts` `CHANNEL_NAME`).
-fn is_channel_emote_name(name: &str) -> bool {
-    let mut bytes = name.bytes().peekable();
-    while bytes.peek().is_some_and(|b| b.is_ascii_digit()) {
-        bytes.next();
-    }
-    if !bytes.next().is_some_and(|b| b.is_ascii_lowercase()) {
-        return false;
-    }
-    while bytes.peek().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
-        let b = bytes.next().unwrap();
-        if b.is_ascii_digit() {
-            return true;
-        }
-    }
-    bytes.peek().is_some_and(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-}
+pub use crate::emotes::{twitch_kind as twitch_emote_kind, EmoteKind};
 
 /// Twitch v2 CDN URL for a Twitch emote id (bolli uses `/static/dark/2.0` to avoid TV CPU load;
 /// pass `animated = true` for `/default/dark/2.0`).
@@ -463,8 +413,8 @@ pub fn segment_text(text: &str, emotes_tag: &str, third_party: &HashMap<String, 
     let mut byte_pos = 0usize;
     for (start, end, id) in ranges {
         let Some(&from) = cp_bytes.get(start) else { continue };
-        let Some(&to) = cp_bytes.get(end + 1) else { continue };
-        if from < byte_pos || to > text.len() {
+        let Some(&to) = end.checked_add(1).and_then(|e| cp_bytes.get(e)) else { continue };
+        if from < byte_pos || to <= from || to > text.len() {
             continue;
         }
         if from > byte_pos {
@@ -1221,5 +1171,12 @@ mod tests {
         assert!(clearchats >= 1, "clearchats={clearchats}");
         assert!(roomstates >= 1, "roomstates={roomstates}");
         assert!(notices >= 1, "notices={notices}");
+    }
+
+    #[test]
+    fn malformed_max_usize_emote_span_does_not_panic() {
+        let tag = format!("25:1-{}", usize::MAX);
+        let parts = segment_text("hi Kappa", &tag, &HashMap::new());
+        assert!(!parts.is_empty());
     }
 }

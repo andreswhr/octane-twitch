@@ -25,22 +25,67 @@ use std::time::{Duration, Instant};
 
 const APP_ID: &str = "io.github.andreswhr.octane.twitch";
 const DIR: &str = "/tmp/octane-twitch";
+const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
-static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
+static LOG: Mutex<Option<(std::fs::File, u64)>> = Mutex::new(None);
+#[cfg(feature = "debug-log")]
+const LOG_RING_MAX: usize = 1000;
+#[cfg(feature = "debug-log")]
+static LOG_RING: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+#[cfg(feature = "debug-log")]
+static LAST_STATUS: Mutex<String> = Mutex::new(String::new());
+
+fn format_log_line(msg: &str) -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    format!("{:02}:{:02}:{:02}.{:03} {msg}\n", (t / 3_600_000) % 24, (t / 60_000) % 60, (t / 1000) % 60, t % 1000)
+}
+
+#[cfg(feature = "debug-log")]
+fn push_ring(line: &str) {
+    if let Ok(mut r) = LOG_RING.try_lock() {
+        if r.len() >= LOG_RING_MAX {
+            r.pop_front();
+        }
+        r.push_back(line.to_string());
+    }
+}
 
 fn log(msg: &str) {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let line = format!("{:02}:{:02}:{:02}.{:03} {msg}\n", (t / 3_600_000) % 24, (t / 60_000) % 60, (t / 1000) % 60, t % 1000);
+    let line = format_log_line(msg);
     eprint!("{line}");
-    if let Some(f) = LOG.lock().unwrap().as_mut() {
-        let _ = f.write_all(line.as_bytes());
+    #[cfg(feature = "debug-log")]
+    push_ring(&line);
+    let mut g = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((f, written)) = g.as_mut() {
+        if *written + line.len() as u64 > LOG_MAX_BYTES {
+            let _ = f.flush();
+            let _ = std::fs::rename(format!("{DIR}/app.log"), format!("{DIR}/app.log.1"));
+            *g = std::fs::File::create(format!("{DIR}/app.log")).ok().map(|nf| (nf, 0));
+        }
+    }
+    if let Some((f, written)) = g.as_mut() {
+        if f.write_all(line.as_bytes()).is_ok() {
+            *written += line.len() as u64;
+        }
     }
 }
 
 fn main() {
     let _ = std::fs::create_dir_all(DIR);
-    *LOG.lock().unwrap() = std::fs::File::create(format!("{DIR}/app.log")).ok();
-    std::panic::set_hook(Box::new(|p| log(&format!("PANIC: {p}"))));
+    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = std::fs::File::create(format!("{DIR}/app.log")).ok().map(|f| (f, 0));
+    std::panic::set_hook(Box::new(|p| {
+        let line = format_log_line(&format!("PANIC: {p}"));
+        eprint!("{line}");
+        #[cfg(feature = "debug-log")]
+        push_ring(&line);
+        if let Ok(mut g) = LOG.try_lock() {
+            if let Some((f, written)) = g.as_mut() {
+                if f.write_all(line.as_bytes()).is_ok() {
+                    *written += line.len() as u64;
+                }
+            }
+        }
+    }));
     if let Err(e) = run() {
         log(&format!("fatal: {e:#}"));
         std::process::exit(1);
@@ -53,7 +98,9 @@ fn app_dir() -> std::path::PathBuf {
 }
 
 fn key_of(ev: &SdlEvent) -> Option<app::Key> {
-    // webOS: scancode at +20 (D-pad 82/81/80/79, OK 40, BACK 482), SDL keysym at +24.
+    // webOS: scancode at +20 (D-pad 82/81/80/79, OK 40, BACK 482), SDL keysym at +24. Media keys as Stremio Origin
+    // plat_webos.c reads them: LG's own Play button 450, FF 451, REW 452; Pause is SDL's PAUSE; Play (web 415) and the
+    // single play/pause key both arrive as AUDIOPLAY and cannot be told apart, so that one toggles.
     let (sc, sym) = (ev.u32_at(20), ev.u32_at(24));
     Some(match (sc, sym) {
         (82, _) | (_, 0x4000_0052) => app::Key::Up,
@@ -61,7 +108,12 @@ fn key_of(ev: &SdlEvent) -> Option<app::Key> {
         (80, _) | (_, 0x4000_0050) => app::Key::Left,
         (79, _) | (_, 0x4000_004F) => app::Key::Right,
         (40, _) | (_, 13) | (_, 0x4000_0058) => app::Key::Ok,
-        (482, _) | (461, _) | (_, 27) | (_, 8) => app::Key::Back,
+        (482, _) | (461, _) | (_, 0x4000_010E) | (_, 27) | (_, 8) => app::Key::Back,
+        (450, _) => app::Key::Play,
+        (72, _) | (_, 0x4000_0048) => app::Key::Pause,
+        (261, _) | (_, 0x4000_0105) => app::Key::PlayPause,
+        (451, _) | (286, _) | (_, 0x4000_011E) => app::Key::FastForward,
+        (452, _) | (285, _) | (_, 0x4000_011D) => app::Key::Rewind,
         _ => return None,
     })
 }
@@ -106,24 +158,40 @@ fn run() -> anyhow::Result<()> {
         }
     }
     let proxy = proxy.ok_or_else(|| anyhow::anyhow!("no free port for the proxy"))?;
+    #[cfg(feature = "debug-log")]
+    {
+        let log_reader = std::sync::Arc::new(|| {
+            let r = LOG_RING.lock().unwrap_or_else(|e| e.into_inner());
+            let mut out = String::new();
+            for line in r.iter() {
+                out.push_str(line);
+            }
+            out
+        });
+        let status_reader = std::sync::Arc::new(|| LAST_STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone());
+        proxy.set_debug(log_reader, status_reader);
+        log(&format!("debug-log enabled: http://127.0.0.1:{}/debug/log and /debug/status", proxy.port));
+    }
     let mut player = player::Player::new(lunah, replies, proxy, APP_ID, window_id);
     player.keep_screensaver_away();
-    // {"fake_break":[from_s,len_s]}: a commercial break made up in the live stream (the backup fills it).
-    if let Some(b) = params["fake_break"].as_array() {
-        let s = |i: usize| Duration::from_secs_f64(b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0));
-        player.proxy.set_fake_break(s(0), s(1));
-    }
-    // Issue 1 hooks: {"fake_stuck":[from_s,len_s]} Twitch's playlist stops moving for a while; {"fake_error":at_s}
-    // one fetch fails; {"allow_repeats":true} the timeline appends repeats as 0.1.0 did.
-    if let Some(b) = params["fake_stuck"].as_array() {
-        let s = |i: usize| Duration::from_secs_f64(b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0));
-        player.proxy.set_fake_stuck(s(0), s(1));
-    }
-    if let Some(at) = params["fake_error"].as_f64() {
-        player.proxy.set_fake_error(Duration::from_secs_f64(at));
-    }
-    if params["allow_repeats"].as_bool() == Some(true) {
-        player.proxy.set_allow_repeats(true);
+    #[cfg(feature = "test-hooks")]
+    {
+        let secs_opt = |v: Option<f64>| Duration::from_secs_f64(v.filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0));
+        // {"fake_break":[from_s,len_s]}: a commercial break made up in the live stream (the backup fills it).
+        if let Some(b) = params["fake_break"].as_array() {
+            player.proxy.set_fake_break(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
+        }
+        // Issue 1 hooks: {"fake_stuck":[from_s,len_s]} Twitch's playlist stops moving for a while; {"fake_error":at_s}
+        // one fetch fails; {"allow_repeats":true} the timeline appends repeats as 0.1.0 did.
+        if let Some(b) = params["fake_stuck"].as_array() {
+            player.proxy.set_fake_stuck(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
+        }
+        if let Some(at) = params["fake_error"].as_f64().filter(|x| x.is_finite() && *x >= 0.0) {
+            player.proxy.set_fake_error(Duration::from_secs_f64(at));
+        }
+        if params["allow_repeats"].as_bool() == Some(true) {
+            player.proxy.set_allow_repeats(true);
+        }
     }
 
     // The app's writable folder (data/, shipped 0777 in the ipk: the app runs unprivileged), and a saved
@@ -137,14 +205,17 @@ fn run() -> anyhow::Result<()> {
         account = Some("Profile".into());
     }
     log(&format!("signed in: {}", token.is_some()));
-    // {"fail_lists":N}: the first N lists asked fail as no answer ({"fail_refused":true}: as Twitch refusing).
-    catalog::FAIL_LISTS.store(params["fail_lists"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
-    catalog::FAIL_REFUSED.store(params["fail_refused"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(feature = "test-hooks")]
+    {
+        // {"fail_lists":N}: the first N lists asked fail as no answer ({"fail_refused":true}: as Twitch refusing).
+        catalog::FAIL_LISTS.store(params["fail_lists"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
+        catalog::FAIL_REFUSED.store(params["fail_refused"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+    }
     // (the proxy asks a subscribers-only stream again with the account)
     player.proxy.set_auth(token.clone());
-    let catalog = catalog::Catalog::start(token);
-    let mut app = app::App::new(&catalog, &data, account);
-    // Test hooks: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
+    let catalog = catalog::Catalog::start(token.clone());
+    let mut app = app::App::new(&catalog, &data, account, token);
+    // Launch parameter: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
     // {"profile":"<login>"} opens a channel's page.
     player.silent = params["mute"].as_bool().unwrap_or(false);
     // {"say":"<line>"} posts that line in the chat with the signed-in account: only in builds made with
@@ -153,19 +224,29 @@ fn run() -> anyhow::Result<()> {
     {
         app.say = params["say"].as_str().map(str::to_string);
     }
-    // {"mature":true}: Settings' Mature Content Warning on for this run (not saved), to see the gate.
-    if params["mature"].as_bool() == Some(true) {
-        app.warn_mature();
+    #[cfg(feature = "test-hooks")]
+    {
+        // {"mature":true}: Settings' Mature Content Warning on for this run (not saved), to see the gate.
+        if params["mature"].as_bool() == Some(true) {
+            app.warn_mature();
+        }
+        // {"prefs":{...}}: settings for this run only (prefs.json keys); {"chatsettings":true}: Settings › Live Chat.
+        if params["prefs"].is_object() {
+            app.prefs_for_run(&params["prefs"]);
+        }
+        // {"stalls":N}: N stalls made up in the playback on screen, one every 8 s (Auto steps down after two).
+        app.fake_stalls(params["stalls"].as_u64().unwrap_or(0) as u32);
+        if params["chatsettings"].as_bool() == Some(true) {
+            app.open_chat_settings();
+        }
+        // {"manifest":"http://…"}: Settings › Updates asks this manifest instead of the newest release's.
+        if let Some(u) = params["manifest"].as_str() {
+            app.set_manifest_url(u);
+        }
     }
-    // {"prefs":{...}}: settings for this run only (prefs.json keys); {"chatsettings":true}: Settings › Live Chat.
-    if params["prefs"].is_object() {
-        app.prefs_for_run(&params["prefs"]);
-    }
-    // {"stalls":N}: N stalls made up in the playback on screen, one every 8 s (Auto steps down after two).
-    app.fake_stalls(params["stalls"].as_u64().unwrap_or(0) as u32);
-    if params["chatsettings"].as_bool() == Some(true) {
-        app.open_chat_settings();
-    }
+    // After an update, What's new once (not over something a launch parameter opens); the daily look for a newer one.
+    let opens_something = ["channel", "profile", "search", "video", "clip", "tab"].iter().any(|k| !params[*k].is_null());
+    app.update_start(&catalog, opens_something);
     // Test hook: {"tab":"favorites"} opens that menu item (Home, History, Favorites, Following, Browse, Search, Settings).
     if let Some(tab) = params["tab"].as_str() {
         app.open_tab(tab, &catalog);
@@ -188,7 +269,8 @@ fn run() -> anyhow::Result<()> {
 
     // Test hook: {"keys":"right,right,ok,back"} presses those keys one by one (every 2.5 s or "key_ms", from 8 s);
     // "wait" lets one turn pass; "okdown" and "okup" press and release OK apart (OK held: "okdown,okup" with key_ms
-    // over 400). Every other key is pressed and released at once.
+    // over 400); media keys: "play", "pause", "playpause", "ff", "rew". Every other key is pressed and released at once.
+    #[cfg(feature = "test-hooks")]
     let mut script: std::collections::VecDeque<Option<(app::Key, u8)>> = params["keys"]
         .as_str()
         .unwrap_or_default()
@@ -202,10 +284,16 @@ fn run() -> anyhow::Result<()> {
             "okdown" => Some(Some((app::Key::Ok, 1))),
             "okup" => Some(Some((app::Key::Ok, 2))),
             "back" => Some(Some((app::Key::Back, 3))),
+            "play" => Some(Some((app::Key::Play, 3))),
+            "pause" => Some(Some((app::Key::Pause, 3))),
+            "playpause" => Some(Some((app::Key::PlayPause, 3))),
+            "ff" => Some(Some((app::Key::FastForward, 3))),
+            "rew" => Some(Some((app::Key::Rewind, 3))),
             "wait" => Some(None),
             _ => None,
         })
         .collect();
+    #[cfg(feature = "test-hooks")]
     let mut next_key = Instant::now() + Duration::from_secs(8);
     let t0 = Instant::now();
     let mut last = Instant::now();
@@ -250,6 +338,7 @@ fn run() -> anyhow::Result<()> {
                 _ => {}
             }
         }
+        #[cfg(feature = "test-hooks")]
         if !script.is_empty() && Instant::now() >= next_key {
             next_key = Instant::now() + Duration::from_millis(params["key_ms"].as_u64().unwrap_or(2500));
             if let Some((k, how)) = script.pop_front().flatten() {
@@ -290,12 +379,22 @@ fn run() -> anyhow::Result<()> {
         if last_status.elapsed() >= Duration::from_secs(1) {
             last_status = Instant::now();
             let st = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "debug": cfg!(feature = "debug-log"),
                 "t_s": t0.elapsed().as_secs(), "screen": app.screen_name(), "phase": format!("{:?}", player.phase),
                 "channel": player.login, "video": player.video, "first_frame_ms": player.first_frame_ms,
                 "buffering": player.buffering, "in_break": player.in_break(), "ui_fps": fps, "draw_calls": gfx.draw_calls,
                 "rss_kb": rss_kb(), "pos": player.position, "dur": player.duration, "paused": player.paused,
+                "reloads": player.reloads, "seen_time": player.seen_time, "media_id": player.media_id_present(),
+                "last_event_age_s": player.last_event_at.map(|t| t.elapsed().as_secs()),
+                "last_pos_age_s": player.last_pos_at.map(|t| t.elapsed().as_secs()),
             });
-            let _ = std::fs::write(format!("{DIR}/status.json"), st.to_string());
+            let st_s = st.to_string();
+            #[cfg(feature = "debug-log")]
+            {
+                *LAST_STATUS.lock().unwrap_or_else(|e| e.into_inner()) = st_s.clone();
+            }
+            let _ = std::fs::write(format!("{DIR}/status.json"), st_s);
         }
     }
     log("quit");

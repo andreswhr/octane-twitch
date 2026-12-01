@@ -491,7 +491,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug20",
-                  "clipTitle": "Asmon's Gay Now - It's Over Gentlemen",
+                  "clipTitle": "Example clip 1",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000022/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 24,
                   "clipViews": 4717,
@@ -520,7 +520,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug21",
-                  "clipTitle": "wtf",
+                  "clipTitle": "Example clip 2",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000023/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 17,
                   "clipViews": 7138,
@@ -549,7 +549,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug22",
-                  "clipTitle": "Real asmon viewpoint",
+                  "clipTitle": "Example clip 3",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000024/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 56,
                   "clipViews": 6592,
@@ -578,7 +578,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug23",
-                  "clipTitle": "..",
+                  "clipTitle": "Example clip 4",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000025/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 16,
                   "clipViews": 2891,
@@ -607,7 +607,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug24",
-                  "clipTitle": "invasions",
+                  "clipTitle": "Example clip 5",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000026/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 12,
                   "clipViews": 3551,
@@ -636,7 +636,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug25",
-                  "clipTitle": "almond",
+                  "clipTitle": "Example clip 6",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000027/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 36,
                   "clipViews": 2632,
@@ -665,7 +665,7 @@
                 {
                   "__typename": "Clip",
                   "slug": "ExampleClipSlug26",
-                  "clipTitle": "wtf",
+                  "clipTitle": "Example clip 2",
                   "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-video-assets/twitch-vap-video-assets-prod-us-west-2/00000000-0000-4000-8000-000000000028/landscape/thumb/thumb-9000000041-1920x1080.jpg",
                   "durationSeconds": 35,
                   "clipViews": 3640,

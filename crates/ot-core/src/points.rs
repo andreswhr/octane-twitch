@@ -208,6 +208,23 @@ impl WatchTimeSchedule {
     }
 }
 
+/// Spade takes the JSON list of events in base64 as a form's data field.
+pub fn b64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,5 +335,12 @@ mod tests {
         assert_eq!(t1, WatchTick { report_minute: Some(1), check_bonus: false });
         // bonus_at stays at 1 so enabling it later checks on the very next minute.
         assert_eq!(s.bonus_at(), 1);
+    }
+
+    #[test]
+    fn b64_matches_btoa() {
+        assert_eq!(b64(b"hello"), "aGVsbG8=");
+        assert_eq!(b64(b"hi!"), "aGkh");
+        assert_eq!(b64(b"a"), "YQ==");
     }
 }

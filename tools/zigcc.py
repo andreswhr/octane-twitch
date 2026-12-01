@@ -8,5 +8,5 @@ import subprocess
 import sys
 
 args = [a for a in sys.argv[1:] if not a.startswith("--target=")]
-cmd = [sys.executable, "-m", "ziglang", "cc", "-target", "arm-linux-gnueabi.2.17", "-mcpu=cortex_a9"] + args
+cmd = [sys.executable, "-m", "ziglang", "cc", "-target", "arm-linux-gnueabi.2.17", "-mcpu=cortex_a9-neon"] + args
 sys.exit(subprocess.call(cmd))

@@ -1116,8 +1116,12 @@ pub fn fetch_latest_pages(tw: &Twitch, due: &[(Favorite, String)]) -> anyhow::Re
 /// Pages blocking channels until `feed.latest()` grows by at least [`LATEST_MORE`] broadcasts or
 /// all channels are exhausted (bolli `moreLatest`).
 pub fn fetch_more_latest(tw: &Twitch, feed: &mut LatestFeed) -> anyhow::Result<LatestPage> {
+    const MAX_LATEST_ITERS: usize = 20;
     let target = feed.latest().videos.len() + LATEST_MORE;
-    while feed.latest().videos.len() < target {
+    for _ in 0..MAX_LATEST_ITERS {
+        if feed.latest().videos.len() >= target {
+            break;
+        }
         let due = feed.next_due(LATEST_CHANNELS);
         if due.is_empty() {
             break;

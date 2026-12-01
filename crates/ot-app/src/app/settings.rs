@@ -5,6 +5,12 @@ use super::*;
 impl App {
     pub(super) fn signed_in(&mut self, token: String, login: String, catalog: &Catalog) {
         let _ = favcore::atomic_write_json(&self.data_dir, "token.json", &serde_json::json!({ "token": token, "login": login }));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(self.data_dir.join("token.json"), std::fs::Permissions::from_mode(0o600));
+        }
+        self.auth_token = Some(token.clone());
         self.proxy_auth = Some(Some(token.clone()));
         catalog.ask(Ask::SetToken(Some(token)));
         self.account = Some(login);
@@ -18,6 +24,7 @@ impl App {
         let _ = std::fs::remove_file(self.data_dir.join("token.json"));
         catalog.ask(Ask::SetToken(None));
         self.proxy_auth = Some(None);
+        self.auth_token = None;
         self.account = None;
         self.fol_loaded = false;
         self.following = Rows::default();
@@ -25,7 +32,7 @@ impl App {
     }
 
     /// A Settings row's Left/Right (value before/after) or OK (bolli settings.ts).
-    pub(super) fn setting(&mut self, s: Set, k: Key) {
+    pub(super) fn setting(&mut self, s: Set, k: Key, catalog: &Catalog) {
         let flip = matches!(k, Key::Left | Key::Right | Key::Ok);
         match s {
             Set::Profile if k == Key::Ok => {
@@ -89,6 +96,14 @@ impl App {
             }
             Set::Notices if flip => self.prefs.extra_notices = !self.prefs.extra_notices,
             Set::Points if flip => self.prefs.claim_points_bonus = !self.prefs.claim_points_bonus,
+            Set::Updates if k == Key::Ok => {
+                self.update_ok(catalog);
+                return;
+            }
+            Set::Version if k == Key::Ok => {
+                self.open_this_news();
+                return;
+            }
             _ => return,
         }
         let _ = self.prefs.save(&self.data_dir);
@@ -181,7 +196,16 @@ impl App {
             }),
             Set::Notices => ("Gift and Raid Notices", on(self.prefs.extra_notices), "Chat shows gift subs and raids too, which Twitch's TV app leaves out.".into()),
             Set::Points => ("Channel Points Bonus", on(self.prefs.claim_points_bonus), if self.prefs.claim_points_bonus { "Signed in, the bonus Twitch offers as you watch a live stream is claimed for you.".into() } else { "The bonus Twitch offers as you watch is left for you to claim elsewhere.".into() }),
-            Set::Version => ("Version", env!("CARGO_PKG_VERSION").into(), "Octane for Twitch, an ad-free Twitch client for LG TVs.".into()),
+            Set::Updates => self.update_text(),
+            Set::Version => (
+                "Version",
+                if cfg!(feature = "debug-log") {
+                    format!("{} (debug)", env!("CARGO_PKG_VERSION"))
+                } else {
+                    env!("CARGO_PKG_VERSION").into()
+                },
+                "Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.".into(),
+            ),
         }
     }
 
@@ -211,7 +235,7 @@ impl App {
             let line = t.fit(&line, 22, Weight::Regular, w - 360.0);
             t.draw(g, &line, LEFT + 32.0, y + 52.0, 22, Weight::Regular, if focused { fg } else { MUTED });
             if !value.is_empty() {
-                let v = if matches!(s, Set::Version | Set::Profile) { value } else { format!("‹  {value}  ›") };
+                let v = if matches!(s, Set::Version | Set::Profile | Set::Updates) { value } else { format!("‹  {value}  ›") };
                 let vw = t.measure(&v, 26, Weight::Bold);
                 t.draw(g, &v, LEFT + w - 32.0 - vw, y + 28.0, 26, Weight::Bold, fg);
                 if matches!(s, Set::Accent) {

@@ -61,7 +61,28 @@ fn resolve(base: &str, uri: &str) -> String {
     if uri.starts_with("http://") || uri.starts_with("https://") {
         return uri.to_string();
     }
-    let cut = base.split('?').next().unwrap_or(base);
+    let cut = base.split(['?', '#']).next().unwrap_or(base);
+    if uri.starts_with("//") {
+        let scheme = cut.split_once("://").map(|(s, _)| s).unwrap_or("https");
+        return format!("{scheme}:{uri}");
+    }
+    if uri.starts_with('/') {
+        if let Some(s) = cut.find("://") {
+            let host_start = s + 3;
+            let origin = match cut[host_start..].find('/') {
+                Some(p) => &cut[..host_start + p],
+                None => cut,
+            };
+            return format!("{origin}{uri}");
+        }
+        return uri.to_string();
+    }
+    if let Some(s) = cut.find("://") {
+        return match cut.rfind('/') {
+            Some(i) if i >= s + 3 => format!("{}/{uri}", &cut[..i]),
+            _ => format!("{cut}/{uri}"),
+        };
+    }
     match cut.rfind('/') {
         Some(i) => format!("{}/{}", &cut[..i], uri),
         None => uri.to_string(),
@@ -266,6 +287,16 @@ https://b/1440.m3u8
     fn attr_quoted_commas() {
         assert_eq!(attr("A=1,CODECS=\"x,y\",B=2", "B"), Some("2"));
         assert_eq!(attr("A=1,CODECS=\"x,y\",B=2", "CODECS"), Some("x,y"));
+    }
+
+    #[test]
+    fn resolve_relative_and_root_urls() {
+        assert_eq!(resolve("https://cdn.example/a/b/p.m3u8?x=1", "seg.ts"), "https://cdn.example/a/b/seg.ts");
+        assert_eq!(resolve("https://cdn.example/a/b/p.m3u8?x=1", "/root/seg.ts"), "https://cdn.example/root/seg.ts");
+        assert_eq!(resolve("https://cdn.example", "seg.ts"), "https://cdn.example/seg.ts");
+        assert_eq!(resolve("https://cdn.example", "/seg.ts"), "https://cdn.example/seg.ts");
+        assert_eq!(resolve("https://cdn.example/p.m3u8", "//other.example/x.ts"), "https://other.example/x.ts");
+        assert_eq!(resolve("https://cdn.example/p.m3u8", "https://abs.example/y.ts"), "https://abs.example/y.ts");
     }
 }
 
