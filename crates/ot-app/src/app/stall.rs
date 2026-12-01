@@ -100,7 +100,7 @@ impl App {
             // (the guest's session is published within a moment: what showed before is the 1440p's)
             Some(t) if !self.stalls.high_stay && t.elapsed() >= SETTLE => {
                 self.stalls.saw_break |= player.in_break();
-                let over = (self.stalls.saw_break && !player.in_break()) || t.elapsed() >= Duration::from_secs(60);
+                let over = (self.stalls.saw_break && !player.in_break()) || (!self.stalls.saw_break && t.elapsed() >= Duration::from_secs(60));
                 if over {
                     crate::log("high: the break is over: back to the 1440p");
                     self.stalls.high_off = None;

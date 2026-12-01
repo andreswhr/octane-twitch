@@ -63,7 +63,7 @@ impl Twitch {
         let reply: Value = match req.send_string(&body) {
             Ok(r) => serde_json::from_str(&r.into_string()?)?,
             Err(ureq::Error::Status(code, r)) => bail!("gql HTTP {code}: {}", r.into_string().unwrap_or_default()),
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(http::sanitize_error(e)),
         };
         match reply.get("data") {
             Some(d) if !d.is_null() => Ok(d.clone()),

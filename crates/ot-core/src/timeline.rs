@@ -42,6 +42,9 @@ pub struct Stats {
     pub repeats: u64,
 }
 
+/// Maximum backward timestamp difference (ms) treated as a cross-source overlap rather than clock skew.
+const MAX_CROSS_SKEW_MS: u64 = 10_000;
+
 pub struct Timeline {
     window: usize,
     segs: Vec<OutSeg>,
@@ -51,6 +54,8 @@ pub struct Timeline {
     in_break: bool,
     /// When the last segment appended began (its program date, ms; 0: unknown).
     last_at: u64,
+    last_main_at: u64,
+    last_backup_at: u64,
     /// A dropped repeat began a discontinuity: the next segment appended carries it.
     disc_pending: bool,
     /// Test hook (issue 1): repeats are appended as 0.1.0 did.
@@ -60,7 +65,7 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn new(window: usize) -> Timeline {
-        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, last: None, in_break: false, last_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
+        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, last: None, in_break: false, last_at: 0, last_main_at: 0, last_backup_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
     }
 
     pub fn in_break(&self) -> bool {
@@ -78,7 +83,13 @@ impl Timeline {
 
     fn append(&mut self, s: &Segment, src: Source) {
         let at = s.program_date_time.as_deref().map(|d| crate::favorites::parse_iso_ms(d.trim_start_matches("#EXT-X-PROGRAM-DATE-TIME:"))).unwrap_or(0);
-        if at > 0 && self.last_at > 0 && at <= self.last_at {
+        let same_src_last = match src {
+            Source::Main => self.last_main_at,
+            Source::Backup => self.last_backup_at,
+        };
+        let same_src_repeat = at > 0 && same_src_last > 0 && at <= same_src_last;
+        let cross_overlap = at > 0 && self.last_at > 0 && at <= self.last_at && (self.last_at - at) <= MAX_CROSS_SKEW_MS;
+        if same_src_repeat || cross_overlap {
             self.stats.repeats += 1;
             // (the test hook keeps it, as 0.1.0 did: counted only)
             if !self.allow_repeats {
@@ -86,8 +97,15 @@ impl Timeline {
                 return;
             }
         }
-        if at > self.last_at {
-            self.last_at = at;
+        if at > 0 {
+            if at > self.last_at || self.last_at - at > MAX_CROSS_SKEW_MS {
+                self.last_at = at;
+            }
+            match src {
+                Source::Main if at > self.last_main_at => self.last_main_at = at,
+                Source::Backup if at > self.last_backup_at => self.last_backup_at = at,
+                _ => {}
+            }
         }
         let pending = std::mem::take(&mut self.disc_pending);
         let disc = match &self.last {
@@ -115,6 +133,7 @@ impl Timeline {
     pub fn push(&mut self, main_new: &[Segment], backup_new: &[Segment], live_title: &str) {
         let ads = main_new.iter().filter(|s| s.is_ad(live_title)).count();
         let lives: Vec<&Segment> = main_new.iter().filter(|s| !s.is_ad(live_title)).collect();
+        let ends_in_ad = main_new.last().is_some_and(|s| s.is_ad(live_title));
         if ads > 0 && !self.in_break {
             self.stats.breaks += 1;
         }
@@ -124,7 +143,7 @@ impl Timeline {
         }
         // (main with nothing new during a break: still the break, and the backup's segments are its picture; the
         // backup's cursor has moved past them, so dropping them here would lose them: issue 1)
-        if (ads > 0 && lives.is_empty()) || (main_new.is_empty() && self.in_break) {
+        if ends_in_ad || (main_new.is_empty() && self.in_break) {
             self.in_break = true;
             let clean: Vec<&Segment> = backup_new.iter().filter(|s| !s.is_ad(live_title)).collect();
             if clean.is_empty() && ads > 0 {
@@ -260,5 +279,46 @@ mod tests {
         // Undated segments are never dropped.
         t.push(&[seg(14, "live", "")], &[], "live");
         assert_eq!(t.segments().len(), 5);
+    }
+
+    #[test]
+    fn break_starting_mid_refresh_keeps_backup_and_counts_once() {
+        let dated = |seq: u64, sec: u64, title: &str, map: &str| Segment {
+            program_date_time: Some(format!("#EXT-X-PROGRAM-DATE-TIME:2026-11-30T12:00:{sec:02}.000Z")),
+            ..seg(seq, title, map)
+        };
+        let mut t = Timeline::new(8);
+        t.push(
+            &[dated(10, 20, "live", "m"), dated(11, 22, "Amazon|1", "ad")],
+            &[dated(50, 20, "live", "b"), dated(51, 22, "live", "b")],
+            "live",
+        );
+        assert!(t.in_break());
+        assert_eq!(t.sketch(), "M|b");
+        assert_eq!(t.stats.breaks, 1);
+
+        t.push(&[dated(12, 24, "Amazon|1", "ad")], &[dated(52, 24, "live", "b")], "live");
+        assert_eq!(t.stats.breaks, 1);
+        assert_eq!(t.sketch(), "M|bb");
+    }
+
+    #[test]
+    fn clock_skew_on_backup_does_not_freeze_main_after_break() {
+        let dated_min = |seq: u64, min: u64, sec: u64, title: &str, map: &str| Segment {
+            program_date_time: Some(format!("#EXT-X-PROGRAM-DATE-TIME:2026-11-30T12:{min:02}:{sec:02}.000Z")),
+            ..seg(seq, title, map)
+        };
+        let mut t = Timeline::new(8);
+        t.push(&[dated_min(1, 0, 10, "live", "m")], &[], "live");
+        // Backup clock is skewed +60 s ahead during the break.
+        t.push(&[dated_min(2, 0, 12, "Amazon|1", "ad")], &[dated_min(50, 1, 10, "live", "b")], "live");
+        // Main returns at 12:00:14 (more than 10 s behind the skewed backup): must not be dropped.
+        t.push(&[dated_min(3, 0, 14, "live", "m")], &[], "live");
+        assert_eq!(t.sketch(), "M|b|M");
+        assert_eq!(t.stats.repeats, 0);
+
+        // A real rejoin repeat on main at 12:00:14 is still dropped.
+        t.push(&[dated_min(3, 0, 14, "live", "m")], &[], "live");
+        assert_eq!(t.stats.repeats, 1);
     }
 }

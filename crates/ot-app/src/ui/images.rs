@@ -227,7 +227,6 @@ impl Images {
         }
     }
 
-    #[allow(dead_code)]
     pub fn failed(&self, url: &str) -> bool {
         matches!(self.slots.get(url), Some(Slot::Failed))
     }

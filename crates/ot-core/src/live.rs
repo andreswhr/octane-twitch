@@ -205,6 +205,8 @@ pub struct LiveSession {
     pub timeline: Timeline,
     /// Index of the backup in use (the next one is tried when it carries ads too).
     backup_at: usize,
+    /// Number of backup ways already tried in the current break due to ads.
+    backup_ad_rotations: usize,
     pub last_error: Option<String>,
     /// Test hook: main segments between these instants count as a stitched break.
     pub fake_break: Option<(Instant, Instant)>,
@@ -215,7 +217,33 @@ impl LiveSession {
         let mut main = Upstream::new(Way { player_type: tw.cfg.main_player_type.clone(), platform: tw.cfg.platform.clone() }, max_height);
         main.high = true;
         let backups = tw.cfg.backup.iter().map(|w| Upstream::new(w.clone(), max_height)).collect();
-        LiveSession { login: login.to_lowercase(), main, backups, timeline: Timeline::new(8), backup_at: 0, last_error: None, fake_break: None }
+        LiveSession { login: login.to_lowercase(), main, backups, timeline: Timeline::new(8), backup_at: 0, backup_ad_rotations: 0, last_error: None, fake_break: None }
+    }
+
+    fn rotate_backup(&mut self) {
+        if self.backups.is_empty() {
+            return;
+        }
+        self.backup_at = (self.backup_at + 1) % self.backups.len();
+        // Reset idle stall timer and cursor so switching to a dormant backup joins cleanly at its edge.
+        self.backups[self.backup_at].last_new = None;
+        self.backups[self.backup_at].cursor.drop_cursor();
+    }
+
+    fn on_backup_result(&mut self, breaking: bool, had_ad: bool, had_clean: bool) {
+        if !breaking {
+            self.backup_ad_rotations = 0;
+            return;
+        }
+        if had_ad {
+            // Try each backup way at most once per break so we do not loop into STALL + fresh prerolls.
+            if self.backup_ad_rotations < self.backups.len().saturating_sub(1) {
+                self.backup_ad_rotations += 1;
+                self.rotate_backup();
+            }
+        } else if had_clean {
+            self.backup_ad_rotations = 0;
+        }
     }
 
     /// One refresh of every upstream in use; then the timeline is current.
@@ -232,7 +260,17 @@ impl LiveSession {
                 (m, h.map(|h| h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("backup thread panicked")))))
             })
         };
-        let mut main_new = main_r?;
+        let (mut main_new, main_err) = match main_r {
+            Ok(m) => (m, None),
+            Err(e) => {
+                let msg = format!("{e:#}");
+                let off = msg.contains("Can not find channel") || msg.contains("offline or no token");
+                if !self.timeline.in_break() || off {
+                    return Err(e);
+                }
+                (Vec::new(), Some(e))
+            }
+        };
         let live_title = tw.cfg.live_title.clone();
         if let Some((from, to)) = self.fake_break {
             let now = Instant::now();
@@ -242,28 +280,37 @@ impl LiveSession {
                 }
             }
         }
+        let breaking = self.main_breaking(&main_new, &live_title);
         let mut backup_new = Vec::new();
         if let (Some(i), Some(r)) = (bi, backup_r) {
             // The backup is polled every refresh so it is warm (its edge known) when a break starts.
             match r {
                 Ok(b) => {
-                    if b.iter().any(|s| s.is_ad(&live_title)) && self.main_breaking(&main_new, &live_title) {
-                        self.backup_at += 1; // this way carries the break too: try the next one
-                    }
+                    let had_ad = b.iter().any(|s| s.is_ad(&live_title));
+                    let had_clean = b.iter().any(|s| !s.is_ad(&live_title));
+                    self.on_backup_result(breaking, had_ad, had_clean);
                     backup_new = b;
                 }
                 Err(e) => {
                     self.last_error = Some(format!("backup {}: {e}", self.backups[i].way.player_type));
-                    self.backup_at += 1;
+                    self.rotate_backup();
                 }
             }
+        }
+        if let Some(e) = main_err {
+            if backup_new.iter().any(|s| !s.is_ad(&live_title)) {
+                self.last_error = Some(format!("main: {e:#}"));
+                self.timeline.push(&[], &backup_new, &live_title);
+                return Ok(());
+            }
+            return Err(e);
         }
         self.timeline.push(&main_new, &backup_new, &live_title);
         Ok(())
     }
 
     fn main_breaking(&self, main_new: &[Segment], live_title: &str) -> bool {
-        main_new.iter().any(|s| s.is_ad(live_title))
+        main_new.iter().any(|s| s.is_ad(live_title)) || (main_new.is_empty() && self.timeline.in_break())
     }
 
     pub fn backup_quality(&self) -> &str {
@@ -314,5 +361,29 @@ mod tests {
         c.drop_cursor(); // what Upstream::resolve does
         let b = c.select(segs(500, 8));
         assert_eq!(b.first().map(|s| (s.seq, s.discontinuity)), Some((505, true)));
+    }
+
+    #[test]
+    fn backup_rotation_stops_after_trying_all_ways_with_ads() {
+        let tw = crate::twitch::Twitch::new(Default::default(), None);
+        let mut s = super::LiveSession::new(&tw, "ch", 1080);
+        assert_eq!(s.backups.len(), 4);
+        assert_eq!(s.backup_at, 0);
+
+        s.on_backup_result(true, true, false);
+        assert_eq!(s.backup_at, 1);
+        s.on_backup_result(true, true, false);
+        assert_eq!(s.backup_at, 2);
+        s.on_backup_result(true, true, false);
+        assert_eq!(s.backup_at, 3);
+        // After trying all 4 backup ways, stay on 3 instead of wrapping back to 0.
+        s.on_backup_result(true, true, false);
+        assert_eq!(s.backup_at, 3);
+        s.on_backup_result(true, true, false);
+        assert_eq!(s.backup_at, 3);
+
+        // Once the break ends, rotation budget resets.
+        s.on_backup_result(false, false, true);
+        assert_eq!(s.backup_ad_rotations, 0);
     }
 }

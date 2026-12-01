@@ -9,11 +9,12 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 use ot_core::server::Proxy;
 
-const TAG_LOAD: u64 = 1;
-const TAG_EVENTS: u64 = 2;
-const TAG_OTHER: u64 = 3;
+const TAG_OTHER: u64 = 1;
 /// The TV's screensaver asking (bolli core/screensaver.ts).
-const TAG_SAVER: u64 = 4;
+const TAG_SAVER: u64 = 2;
+const TAG_LOAD_BIT: u64 = 0x4000_0000;
+const TAG_EVENTS_BIT: u64 = 0x8000_0000;
+const TAG_SEQ_MASK: u64 = 0x3FFF_FFFF;
 const POWER: &str = "luna://com.webos.service.tvpower/power/";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,6 +35,8 @@ pub struct Player {
     app_id: String,
     window_id: Option<String>,
     media_id: Option<String>,
+    load_seq: u32,
+    sub_tok: Option<std::ffi::c_ulong>,
     generation: u64,
     load_sent: Option<Instant>,
     pub phase: Phase,
@@ -69,6 +72,8 @@ impl Player {
             app_id: app_id.to_string(),
             window_id,
             media_id: None,
+            load_seq: 0,
+            sub_tok: None,
             generation: 0,
             load_sent: None,
             phase: Phase::Idle,
@@ -145,6 +150,12 @@ impl Player {
         self.position = start;
         // (another video's length would cut the start's seek: a preview going from one tile to the next)
         self.duration = 0.0;
+        self.paused = false;
+        self.seek_wait = None;
+        self.first_frame_ms = None;
+        self.video.clear();
+        self.error.clear();
+        self.buffering = 0;
         self.phase = Phase::Loading;
         self.load_sent = None;
         log(&format!("player: video ({}) from {start:.0} s", if hls { "hls" } else { "file" }));
@@ -157,7 +168,16 @@ impl Player {
         self.phase = Phase::Failed;
     }
 
+    fn next_seq(&mut self) -> u32 {
+        self.load_seq = self.load_seq.wrapping_add(1) & (TAG_SEQ_MASK as u32);
+        if self.load_seq == 0 {
+            self.load_seq = 1;
+        }
+        self.load_seq
+    }
+
     fn load(&mut self) {
+        let seq = self.next_seq();
         self.load_sent = Some(Instant::now());
         let win = self.window_id.as_deref().map(|w| format!(r#","windowId":"{w}""#)).unwrap_or_default();
         let (uri, hls) = match &self.vod {
@@ -171,8 +191,10 @@ impl Player {
             serde_json::Value::String(uri),
             self.app_id
         );
-        if let Err(e) = self.luna.call("luna://com.webos.media/load", &load, TAG_LOAD) {
+        if let Err(e) = self.luna.call("luna://com.webos.media/load", &load, TAG_LOAD_BIT | seq as u64) {
             log(&format!("player: {e:#}"));
+            self.error = "This video could not be played.".into();
+            self.phase = Phase::Failed;
         }
     }
 
@@ -215,12 +237,16 @@ impl Player {
         self.error.clear();
         self.login = login.to_string();
         self.hold = false;
+        self.paused = false;
+        self.seek_wait = None;
+        self.position = 0.0;
+        self.duration = 0.0;
+        self.buffering = 0;
         self.phase = Phase::Loading;
         self.first_frame_ms = None;
         self.video.clear();
         self.seen_breaks = 0;
-        self.generation = self.proxy.generation();
-        self.proxy.switch(login);
+        self.generation = self.proxy.switch(login);
         log(&format!("player: play {login}"));
     }
 
@@ -233,6 +259,10 @@ impl Player {
     }
 
     fn unload(&mut self) {
+        self.next_seq();
+        if let Some(tok) = self.sub_tok.take() {
+            self.luna.cancel(tok);
+        }
         if let Some(mid) = self.media_id.take() {
             let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
         }
@@ -277,12 +307,13 @@ impl Player {
         }
         while let Ok((tag, payload)) = self.replies.try_recv() {
             match tag {
-                TAG_LOAD => {
+                tag if tag & TAG_LOAD_BIT != 0 => {
+                    let seq = (tag & TAG_SEQ_MASK) as u32;
                     let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
                     match v["mediaId"].as_str() {
-                        Some(mid) if self.phase == Phase::Loading => {
+                        Some(mid) if seq == self.load_seq && self.phase == Phase::Loading && self.media_id.is_none() => {
                             self.media_id = Some(mid.to_string());
-                            let _ = self.luna.call("luna://com.webos.media/subscribe", &format!(r#"{{"mediaId":"{mid}","subscribe":true}}"#), TAG_EVENTS);
+                            self.sub_tok = self.luna.call("luna://com.webos.media/subscribe", &format!(r#"{{"mediaId":"{mid}","subscribe":true}}"#), TAG_EVENTS_BIT | seq as u64).ok();
                             let _ = self.luna.call("luna://com.webos.media/notifyForeground", &format!(r#"{{"connectionId":"{mid}"}}"#), TAG_OTHER);
                             if self.silent {
                                 let _ = self.luna.call("luna://com.webos.media/setVolume", &format!(r#"{{"mediaId":"{mid}","volume":0}}"#), TAG_OTHER);
@@ -294,22 +325,30 @@ impl Player {
                             }
                         }
                         Some(mid) => {
-                            // Left while it loaded: nobody's pipeline.
+                            // Left or superseded while it loaded: nobody's pipeline.
                             let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
                         }
-                        None => log(&format!("player: load refused: {payload}")),
+                        None => {
+                            log(&format!("player: load refused: {payload}"));
+                            if seq == self.load_seq && self.phase == Phase::Loading {
+                                self.error = "This video could not be played.".into();
+                                self.phase = Phase::Failed;
+                            }
+                        }
                     }
                 }
-                TAG_EVENTS => {
+                tag if tag & TAG_EVENTS_BIT != 0 => {
+                    let seq = (tag & TAG_SEQ_MASK) as u32;
+                    if seq != self.load_seq {
+                        continue;
+                    }
                     let v: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
                     // A pipeline just unloaded (another quality of the same video) ends its subscription with
                     // "<pipeline> is not running.", no mediaId: not the new one's error.
                     if v["returnValue"] == serde_json::Value::Bool(false) && v.get("mediaId").is_none() {
                         continue;
                     }
-                    if v["mediaId"].as_str().is_some_and(|m| Some(m) != self.media_id.as_deref())
-                        && v.get("currentTime").is_none()
-                    {
+                    if v["mediaId"].as_str().is_some_and(|m| Some(m) != self.media_id.as_deref()) {
                         continue;
                     }
                     if let Some(vi) = v.get("videoInfo") {

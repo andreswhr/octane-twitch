@@ -463,8 +463,8 @@ pub fn segment_text(text: &str, emotes_tag: &str, third_party: &HashMap<String, 
     let mut byte_pos = 0usize;
     for (start, end, id) in ranges {
         let Some(&from) = cp_bytes.get(start) else { continue };
-        let Some(&to) = cp_bytes.get(end + 1) else { continue };
-        if from < byte_pos || to > text.len() {
+        let Some(&to) = end.checked_add(1).and_then(|e| cp_bytes.get(e)) else { continue };
+        if from < byte_pos || to <= from || to > text.len() {
             continue;
         }
         if from > byte_pos {
@@ -1221,5 +1221,12 @@ mod tests {
         assert!(clearchats >= 1, "clearchats={clearchats}");
         assert!(roomstates >= 1, "roomstates={roomstates}");
         assert!(notices >= 1, "notices={notices}");
+    }
+
+    #[test]
+    fn malformed_max_usize_emote_span_does_not_panic() {
+        let tag = format!("25:1-{}", usize::MAX);
+        let parts = segment_text("hi Kappa", &tag, &HashMap::new());
+        assert!(!parts.is_empty());
     }
 }

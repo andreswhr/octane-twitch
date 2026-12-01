@@ -4,11 +4,41 @@
 use crate::chatmsg::{self, ChatEvent, ConnAction, ConnPhase, ConnState};
 use crate::emotes::Emote;
 use std::collections::HashMap;
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 pub const SERVER: &str = "wss://irc-ws.chat.twitch.tv:443";
+const WS_HOST: &str = "irc-ws.chat.twitch.tv";
+const WS_PORT: u16 = 443;
+
+fn connect_ws() -> anyhow::Result<WebSocket<MaybeTlsStream<TcpStream>>> {
+    let addrs = (WS_HOST, WS_PORT).to_socket_addrs()?;
+    let mut last_err = None;
+    let mut tcp = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, Duration::from_secs(8)) {
+            Ok(s) => {
+                tcp = Some(s);
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let tcp = match tcp {
+        Some(s) => s,
+        None => return Err(last_err.map(anyhow::Error::from).unwrap_or_else(|| anyhow::anyhow!("no address for {WS_HOST}"))),
+    };
+    tcp.set_read_timeout(Some(Duration::from_secs(8)))?;
+    tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let (mut ws, _) = tungstenite::client_tls(SERVER, tcp).map_err(|e| anyhow::anyhow!("ws handshake: {e}"))?;
+    match ws.get_mut() {
+        MaybeTlsStream::Rustls(s) => s.get_mut().set_read_timeout(Some(Duration::from_secs(1)))?,
+        MaybeTlsStream::Plain(s) => s.set_read_timeout(Some(Duration::from_secs(1)))?,
+        _ => {}
+    }
+    Ok(ws)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmoteRange {
@@ -102,10 +132,7 @@ pub fn parse_privmsg(line: &str) -> Option<ChatLine> {
 impl Chat {
     /// Connects and joins `#channel`. `account`: (login, oauth token) to sign in, else a guest.
     pub fn join(channel: &str, account: Option<(&str, &str)>) -> anyhow::Result<Chat> {
-        let (mut ws, _) = tungstenite::connect(SERVER)?;
-        if let MaybeTlsStream::Rustls(s) = ws.get_mut() {
-            s.get_mut().set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
-        }
+        let mut ws = connect_ws()?;
         let guest = format!("justinfan{}", 10000 + (std::process::id() % 80000));
         let (nick, pass) = match account {
             Some((l, t)) => (l.to_string(), format!("oauth:{t}")),
@@ -208,10 +235,7 @@ impl ChatClient {
     }
 
     fn connect(&mut self, force_guest: bool) -> anyhow::Result<()> {
-        let (mut ws, _) = tungstenite::connect(SERVER)?;
-        if let MaybeTlsStream::Rustls(s) = ws.get_mut() {
-            s.get_mut().set_read_timeout(Some(Duration::from_secs(1)))?;
-        }
+        let mut ws = connect_ws()?;
         let guest = format!("justinfan{}", 10000 + ((std::process::id() as u64 + self.now_ms()) % 80000));
         let (nick, pass, with_account) = match (&self.account, force_guest) {
             (Some((l, t)), false) => (l.clone(), format!("oauth:{t}"), true),

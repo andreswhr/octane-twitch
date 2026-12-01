@@ -27,6 +27,8 @@ const LINE_H: f32 = 32.0;
 const EMOTE_H: f32 = 30.0;
 /// bolli types.ts KEPT
 const KEPT: usize = 150;
+const MAX_AVATARS: usize = 2000;
+const MAX_AVATAR_PENDING: usize = 500;
 
 const WELCOME: &str = "Welcome to the chat room!";
 
@@ -153,17 +155,27 @@ struct AvatarAsker {
     want: Arc<AtomicBool>,
     pending: Vec<String>,
     seen: HashSet<String>,
+    seen_order: VecDeque<String>,
     last: Instant,
 }
 
 impl AvatarAsker {
     fn new(want: Arc<AtomicBool>) -> AvatarAsker {
-        AvatarAsker { want, pending: Vec::new(), seen: HashSet::new(), last: Instant::now() }
+        AvatarAsker { want, pending: Vec::new(), seen: HashSet::new(), seen_order: VecDeque::new(), last: Instant::now() }
     }
 
     fn note(&mut self, user: &str) {
-        if !user.is_empty() && self.seen.insert(user.to_string()) {
+        if user.is_empty() || !self.want.load(Relaxed) || self.pending.len() >= MAX_AVATAR_PENDING {
+            return;
+        }
+        if self.seen.insert(user.to_string()) {
+            self.seen_order.push_back(user.to_string());
             self.pending.push(user.to_string());
+            while self.seen_order.len() > MAX_AVATARS {
+                if let Some(old) = self.seen_order.pop_front() {
+                    self.seen.remove(&old);
+                }
+            }
         }
     }
 
@@ -174,7 +186,10 @@ impl AvatarAsker {
         self.last = Instant::now();
         let ids: Vec<String> = self.pending.drain(..self.pending.len().min(100)).collect();
         match ot_core::emotes::avatars(tw, &ids) {
-            Ok(m) => {
+            Ok(mut m) => {
+                for id in ids {
+                    m.entry(id).or_default();
+                }
                 let _ = tx.send(Up::Avatars(m));
             }
             Err(e) => {
@@ -451,9 +466,9 @@ impl ChatPanel {
                 Up::Line(l) => self.push(l),
                 Up::Avatars(m) => {
                     self.avatars.extend(m);
-                    // Lines laid out before their pictures were known, again.
-                    for s in self.shown.iter_mut() {
-                        s.guessed = true;
+                    if self.avatars.len() > MAX_AVATARS {
+                        let active: HashSet<&str> = self.shown.iter().map(|s| s.line.user.as_str()).collect();
+                        self.avatars.retain(|k, _| active.contains(k.as_str()));
                     }
                 }
                 Up::CanSend(b) => self.can_send = Some(b),
@@ -682,7 +697,7 @@ impl ChatPanel {
     }
 
     /// A message as its rows at `max` wide (one row: a strip), with the look's time, picture and emotes.
-    fn layout(line: &Line, t: &mut Text, img: &mut Images, look: &Look, m: Metrics, max: f32, avatars: &HashMap<String, String>) -> (Vec<Vec<Item>>, f32, bool) {
+    fn layout(line: &Line, t: &mut Text, img: &mut Images, look: &Look, m: Metrics, max: f32) -> (Vec<Vec<Item>>, f32, bool) {
         let mut rows: Vec<Vec<Item>> = vec![Vec::new()];
         let mut x = 0.0f32;
         let mut guessed = false;
@@ -770,7 +785,9 @@ impl ChatPanel {
                     let ew = match img.size(&u) {
                         Some((tw, th)) if th > 0.0 => (h * tw / th).min(h * 4.0),
                         _ => {
-                            guessed = true;
+                            if !img.failed(&u) {
+                                guessed = true;
+                            }
                             h
                         }
                     };
@@ -778,10 +795,6 @@ impl ChatPanel {
                 }
                 W::Avatar(user) => {
                     let s = (px as f32 * 1.41).round();
-                    // Its place shows at once; the picture once known (bolli panel.ts).
-                    if !avatars.contains_key(&user) {
-                        guessed = true;
-                    }
                     (s, Some(Item::Avatar(user, 0.0, s)))
                 }
                 W::Time(s) => {
@@ -888,7 +901,7 @@ impl ChatPanel {
         }
         for s in self.shown.iter_mut() {
             if s.guessed {
-                let (rows, width, guessed) = Self::layout(&s.line, t, img, look, m, max, &self.avatars);
+                let (rows, width, guessed) = Self::layout(&s.line, t, img, look, m, max);
                 s.rows = rows;
                 s.width = width;
                 s.guessed = guessed;
