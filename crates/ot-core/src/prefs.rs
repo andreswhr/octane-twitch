@@ -436,14 +436,62 @@ impl Prefs {
     }
 
     /// Loads preferences from `<dir>/prefs.json`, falling back to [`Prefs::default`] if the file
-    /// does not exist or cannot be parsed. Unknown or invalid `chat_fade_secs` values are snapped
-    /// to `0`.
+    /// does not exist or cannot be parsed. Unknown or invalid individual fields fall back to their
+    /// defaults without discarding the rest of the file; invalid `chat_fade_secs` snaps to `0`.
     pub fn load(dir: &Path) -> Self {
         let Ok(raw) = fs::read_to_string(Self::path(dir)) else {
             return Self::default();
         };
-        let Ok(mut prefs) = serde_json::from_str::<Self>(&raw) else {
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
             return Self::default();
+        };
+        let mut prefs = if let Ok(p) = serde_json::from_value::<Self>(val.clone()) {
+            p
+        } else if let Some(map) = val.as_object() {
+            let mut p = Self::default();
+            macro_rules! field {
+                ($name:ident) => {
+                    if let Some(v) = map.get(stringify!($name)) {
+                        if let Ok(parsed) = serde_json::from_value(v.clone()) {
+                            p.$name = parsed;
+                        }
+                    }
+                };
+            }
+            field!(start_page);
+            field!(history_mode);
+            field!(accent);
+            field!(remembered_quality);
+            field!(ads_notice);
+            field!(mature_warning);
+            field!(start_dim);
+            field!(keep_preview);
+            field!(favorite_previews);
+            field!(chat_shown);
+            field!(chat_over);
+            field!(chat_side);
+            field!(chat_position);
+            field!(chat_height);
+            field!(chat_bottom);
+            field!(chat_picture);
+            field!(chat_box);
+            field!(chat_size);
+            field!(chat_background);
+            field!(chat_times);
+            field!(chat_avatars);
+            field!(chat_fade_secs);
+            field!(chat_emotes);
+            field!(chat_emotes_twitch);
+            field!(chat_emotes_channel);
+            field!(chat_emotes_other);
+            field!(chat_emotes_word);
+            field!(extra_notices);
+            field!(claim_points_bonus);
+            field!(favorites_live_row);
+            field!(favorites_all_row);
+            p
+        } else {
+            Self::default()
         };
         prefs.sanitize();
         prefs
@@ -619,5 +667,22 @@ mod tests {
         assert_eq!(StartPage::Home.step(1), StartPage::History);
         assert_eq!(StartPage::Home.step(-1), StartPage::Search);
         assert_eq!(ChatSize::Medium.scale(), 1.0);
+    }
+
+    #[test]
+    fn unknown_enum_variant_preserves_other_fields() {
+        let dir = temp_dir("resilient");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            Prefs::path(&dir),
+            r#"{"start_page":"nonexistent_tab","ads_notice":false,"chat_fade_secs":30,"accent":"teal"}"#,
+        )
+        .unwrap();
+        let loaded = Prefs::load(&dir);
+        assert_eq!(loaded.start_page, StartPage::Home);
+        assert!(!loaded.ads_notice);
+        assert_eq!(loaded.chat_fade_secs, 30);
+        assert_eq!(loaded.accent, "teal");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

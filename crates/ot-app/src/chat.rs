@@ -243,7 +243,7 @@ fn parts_of(segs: &[Segment], own: Option<&HashSet<String>>) -> Vec<Part> {
     out
 }
 
-/// Emoji as Twemoji pictures (ui/emoji.rs); text around them kept unless only spaces.
+/// Emoji as Twemoji pictures (ot_core::emoji); text around them kept unless only spaces.
 fn with_emoji(t: &str, out: &mut Vec<Part>) {
     for p in crate::ui::emoji::split(t) {
         match p {
@@ -251,32 +251,6 @@ fn with_emoji(t: &str, out: &mut Vec<Part>) {
             crate::ui::emoji::Piece::Text(_) => {}
             crate::ui::emoji::Piece::Emoji(u) => out.push(Part::Emoji(u)),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn urls(t: &str) -> Vec<String> {
-        let mut v = Vec::new();
-        with_emoji(t, &mut v);
-        v.into_iter()
-            .map(|p| match p {
-                Part::Text(s) => format!("T:{}", s.trim()),
-                Part::Emoji(u) => u.rsplit('/').next().unwrap().to_string(),
-                Part::Emote { name, .. } => name,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn emoji_names_as_twemoji() {
-        assert_eq!(urls("hi 🔥🔥 ok"), ["T:hi", "1f525.png", "1f525.png", "T:ok"]);
-        assert_eq!(urls("❤️"), ["2764.png"]);
-        assert_eq!(urls("🏳️‍🌈"), ["1f3f3-fe0f-200d-1f308.png"]);
-        assert_eq!(urls("👍🏽"), ["1f44d-1f3fd.png"]);
-        assert_eq!(urls("🇪🇸"), ["1f1ea-1f1f8.png"]);
     }
 }
 
@@ -1047,11 +1021,9 @@ impl ChatPanel {
                 g.clip_push(p.x, p.y, p.w, p.h);
                 let mut x = p.x + self.ticker.x;
                 let items: Vec<(usize, f32)> = self.ticker.items.iter().copied().collect();
-                for (k, (seq, w)) in items.iter().enumerate() {
-                    // Its gap before it (a message that came while the strip was empty starts at the right).
-                    let lead = if k == 0 { 0.0 } else { 0.0 };
+                for (_k, (seq, w)) in items.iter().enumerate() {
                     if let Some(s) = self.shown.iter().find(|s| s.line.seq == *seq && !s.rows.is_empty()) {
-                        let start = x + lead + (w - s.width - TICKER_GAP * l.scale);
+                        let start = x + (w - s.width - TICKER_GAP * l.scale);
                         if bubbles {
                             g.rrect(start - 6.0, y, s.width + 12.0, m.line_h, 10.0 * l.scale, rgba(14, 14, 16, 191));
                         }

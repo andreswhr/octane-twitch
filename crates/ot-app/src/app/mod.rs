@@ -104,6 +104,9 @@ pub enum Key {
     Right,
     Ok,
     Back,
+    Play,
+    Rewind,
+    FastForward,
 }
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -741,6 +744,7 @@ impl App {
     }
 
     /// One line of focus state for logs (the scripted key test).
+    #[cfg(feature = "test-hooks")]
     pub fn focus_state(&self) -> String {
         format!(
             "screen {} in_menu {} menu {} home_row {} home_col {:?} browse {} kb {:?} sfocus {} text '{}'",
@@ -1266,11 +1270,11 @@ impl App {
         }
         self.lift = 0.0;
         let orb_k = match k {
-            Key::Left => OrbPush::Left,
-            Key::Right => OrbPush::Right,
+            Key::Left | Key::Rewind => OrbPush::Left,
+            Key::Right | Key::FastForward => OrbPush::Right,
             Key::Up => OrbPush::Up,
             Key::Down => OrbPush::Down,
-            Key::Ok => OrbPush::Ok,
+            Key::Ok | Key::Play => OrbPush::Ok,
             Key::Back => OrbPush::Back,
         };
         self.orbs.push(orb_k, 0.55);
@@ -1442,6 +1446,7 @@ impl App {
                     Key::Down => self.set_focus = (self.set_focus + 1).min(n - 1),
                     Key::Back => self.go(0, catalog),
                     Key::Left | Key::Right | Key::Ok => self.setting(SETTINGS[self.set_focus], k),
+                    _ => {}
                 }
             }
             Screen::ChatSettings => {
@@ -1569,7 +1574,7 @@ impl App {
                 let th = 58.0 + 34.0 * (lines.len() as f32 - 1.0);
                 let (tx, ty) = (right - w - 56.0, 114.0);
                 let acc = self.accent.cur;
-                if self.screen == Screen::Player {
+                if matches!(self.screen, Screen::Player | Screen::Qr | Screen::NotInterested | Screen::ChatSettings) {
                     glass::lglass_shell(g, tx, ty, w, th, 29.0, rgba(22, 20, 34, 210), 1.0, &acc, 0.2);
                 } else {
                     glass::lglass_liquid(g, self.glass_bg.tex_id(), tx, ty, w, th, 29.0, 1.05, 0.25, 3, self.time_s, &acc);

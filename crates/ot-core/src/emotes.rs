@@ -53,7 +53,9 @@ fn ffz_sets(v: &Value, out: &mut HashMap<String, Emote>) {
             let Some(name) = e["name"].as_str() else { continue };
             let animated = e["animated"].is_object();
             let url = e["animated"]["2"].as_str().or(e["urls"]["2"].as_str()).or(e["urls"]["1"].as_str()).unwrap_or_default();
-            out.insert(name.into(), Emote { provider: Provider::Ffz, url: url.to_string(), animated });
+            if !url.is_empty() {
+                out.insert(name.into(), Emote { provider: Provider::Ffz, url: url.to_string(), animated });
+            }
         }
     }
 }
@@ -61,24 +63,45 @@ fn ffz_sets(v: &Value, out: &mut HashMap<String, Emote>) {
 /// Every third-party emote usable in `channel_id`'s chat (channel sets win over global ones).
 /// Providers that fail are skipped (each is optional).
 pub fn load(tw: &Twitch, channel_id: &str) -> HashMap<String, Emote> {
+    let ffz_c_url = format!("https://api.frankerfacez.com/v1/room/id/{channel_id}");
+    let bttv_c_url = format!("https://api.betterttv.net/3/cached/users/twitch/{channel_id}");
+    let stv_c_url = format!("https://7tv.io/v3/users/twitch/{channel_id}");
+
+    let (ffz_g, bttv_g, stv_g, ffz_c, bttv_c, stv_c) = std::thread::scope(|s| {
+        let h1 = s.spawn(|| get(tw, "https://api.frankerfacez.com/v1/set/global"));
+        let h2 = s.spawn(|| get(tw, "https://api.betterttv.net/3/cached/emotes/global"));
+        let h3 = s.spawn(|| get(tw, "https://7tv.io/v3/emote-sets/global"));
+        let h4 = s.spawn(|| get(tw, &ffz_c_url));
+        let h5 = s.spawn(|| get(tw, &bttv_c_url));
+        let h6 = s.spawn(|| get(tw, &stv_c_url));
+        (
+            h1.join().ok().flatten(),
+            h2.join().ok().flatten(),
+            h3.join().ok().flatten(),
+            h4.join().ok().flatten(),
+            h5.join().ok().flatten(),
+            h6.join().ok().flatten(),
+        )
+    });
+
     let mut m = HashMap::new();
-    if let Some(v) = get(tw, "https://api.frankerfacez.com/v1/set/global") {
+    if let Some(v) = ffz_g {
         ffz_sets(&v, &mut m);
     }
-    if let Some(v) = get(tw, "https://api.betterttv.net/3/cached/emotes/global") {
+    if let Some(v) = bttv_g {
         bttv_list(&v, &mut m);
     }
-    if let Some(v) = get(tw, "https://7tv.io/v3/emote-sets/global") {
+    if let Some(v) = stv_g {
         seventv_set(&v, &mut m);
     }
-    if let Some(v) = get(tw, &format!("https://api.frankerfacez.com/v1/room/id/{channel_id}")) {
+    if let Some(v) = ffz_c {
         ffz_sets(&v, &mut m);
     }
-    if let Some(v) = get(tw, &format!("https://api.betterttv.net/3/cached/users/twitch/{channel_id}")) {
+    if let Some(v) = bttv_c {
         bttv_list(&v["channelEmotes"], &mut m);
         bttv_list(&v["sharedEmotes"], &mut m);
     }
-    if let Some(v) = get(tw, &format!("https://7tv.io/v3/users/twitch/{channel_id}")) {
+    if let Some(v) = stv_c {
         seventv_set(&v["emote_set"], &mut m);
     }
     m
@@ -173,11 +196,19 @@ pub fn twitch_kind(id: &str, name: &str, own: Option<&std::collections::HashSet<
 /// Senders' pictures for the chat's Avatars setting (bolli chat/avatars.ts): user id -> picture ('' none), asked for
 /// up to 100 ids at once, as a guest.
 pub fn avatars(tw: &Twitch, ids: &[String]) -> anyhow::Result<HashMap<String, String>> {
-    let d = tw.gql("query($ids: [ID!]) { users(ids: $ids) { id profileImageURL(width: 50) } }", json!({ "ids": ids }), true)?;
-    let mut out: HashMap<String, String> = ids.iter().map(|i| (i.clone(), String::new())).collect();
-    for u in d["users"].as_array().into_iter().flatten() {
-        if let Some(id) = u["id"].as_str() {
-            out.insert(id.to_string(), u["profileImageURL"].as_str().unwrap_or_default().to_string());
+    let mut out = HashMap::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    for chunk in ids.chunks(100) {
+        let d = tw.gql("query($ids: [ID!]) { users(ids: $ids) { id profileImageURL(width: 50) } }", json!({ "ids": chunk }), true)?;
+        for id in chunk {
+            out.entry(id.clone()).or_insert_with(String::new);
+        }
+        for u in d["users"].as_array().into_iter().flatten() {
+            if let Some(id) = u["id"].as_str() {
+                out.insert(id.to_string(), u["profileImageURL"].as_str().unwrap_or_default().to_string());
+            }
         }
     }
     Ok(out)
@@ -202,5 +233,33 @@ mod kind_tests {
         assert_eq!(twitch_kind("999", "lirikHYPE", None), EmoteKind::Twitch, "not known: Twitch's");
         let user = json!({ "subscriptionProducts": [{ "emotes": [{ "id": "1" }, { "id": "2" }] }, null], "channel": { "localEmoteSets": [{ "emotes": [{ "id": "3" }] }] } });
         assert_eq!(own_ids(&user).len(), 3);
+    }
+
+    #[test]
+    fn third_party_parsers_and_empty_ffz_url() {
+        let mut out = HashMap::new();
+        seventv_set(&json!({ "emotes": [{ "name": "catJam", "id": "abc", "data": { "animated": true } }] }), &mut out);
+        assert_eq!(out["catJam"].url, "https://cdn.7tv.app/emote/abc/2x.webp");
+        assert!(out["catJam"].animated);
+
+        bttv_list(&json!([{ "code": "bttvNice", "id": "def", "imageType": "gif" }]), &mut out);
+        assert_eq!(out["bttvNice"].url, "https://cdn.betterttv.net/emote/def/2x.webp");
+        assert!(out["bttvNice"].animated);
+
+        ffz_sets(&json!({
+            "sets": {
+                "1": {
+                    "emoticons": [
+                        { "name": "KEKW", "urls": { "1": "https://ffz/1", "2": "https://ffz/2" } },
+                        { "name": "Empty", "urls": {} },
+                        { "name": "Anim", "animated": { "2": "https://ffz/anim2" }, "urls": { "2": "https://ffz/still2" } }
+                    ]
+                }
+            }
+        }), &mut out);
+        assert_eq!(out["KEKW"].url, "https://ffz/2");
+        assert!(!out.contains_key("Empty"));
+        assert_eq!(out["Anim"].url, "https://ffz/anim2");
+        assert!(out["Anim"].animated);
     }
 }

@@ -8,7 +8,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # user folder has accents: mingw/rust dislike non-ASCII paths).
 [ -f tools/local.env ] && . ./tools/local.env
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
-# Optional cargo features for test builds, e.g. OT_FEATURES=ot-app/say-hook (never for a release).
+# Optional cargo features for test builds, e.g. OT_FEATURES=ot-app/test-hooks or ot-app/test-hooks,ot-app/say-hook (never for a release).
 F="${OT_FEATURES:+--features $OT_FEATURES}"
 # Fail on a build error (never package the previous binary).
 cargo build -q --release -p ot-app -p otctl $F --target armv7-unknown-linux-gnueabi 2>&1 | grep -v -E "soft-float|neon|not stably supported|previously accepted|issue #162235|^\s*\|?\s*$|= note" || true

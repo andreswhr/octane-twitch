@@ -47,7 +47,7 @@ impl App {
         if fixed > 0 {
             self.accent.set_target(Accent::fixed(fixed - 1));
         }
-        if self.screen == Screen::Player {
+        if matches!(self.screen, Screen::Player | Screen::Qr | Screen::NotInterested | Screen::ChatSettings) {
             return;
         }
         let (hero_url, pal_url) = self.active_art();
@@ -114,7 +114,7 @@ impl App {
 
     /// Floating Stremio Origin Liquid Glass top bar:
     /// - Left: Liquid Glass brand pill (the Octane mark and name)
-    /// - Center: refractive Liquid Glass capsule (`Home · Following · Browse · Search`) with elastic sliding accent pill
+    /// - Center: refractive Liquid Glass capsule (`Home · History · Favorites · Following · Browse · Search`) with elastic sliding accent pill
     /// - Right: Liquid Glass Account pill + Liquid Glass 24h live Clock pill (`23:21`)
     pub(super) fn draw_menu(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;

@@ -33,7 +33,6 @@ reading the binary and from what other native webOS apps ([Stremio Origin](https
 2. Read the real surface size instead of assuming 1920×1080, and pass the real video size to the video plane.
 3. Recover when `com.webos.media` reports that the pipeline is not running, after the app comes back to the
    foreground or after quick seeks.
-4. Map the remote's media keys (Play 450, Fast forward 451, Rewind 452).
 
 ## Checking an older TV
 

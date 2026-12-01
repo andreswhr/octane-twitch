@@ -78,7 +78,7 @@ fn app_dir() -> std::path::PathBuf {
 }
 
 fn key_of(ev: &SdlEvent) -> Option<app::Key> {
-    // webOS: scancode at +20 (D-pad 82/81/80/79, OK 40, BACK 482), SDL keysym at +24.
+    // webOS: scancode at +20 (D-pad 82/81/80/79, OK 40, BACK 482, Play 450, FF 451, REW 452), SDL keysym at +24.
     let (sc, sym) = (ev.u32_at(20), ev.u32_at(24));
     Some(match (sc, sym) {
         (82, _) | (_, 0x4000_0052) => app::Key::Up,
@@ -86,7 +86,10 @@ fn key_of(ev: &SdlEvent) -> Option<app::Key> {
         (80, _) | (_, 0x4000_0050) => app::Key::Left,
         (79, _) | (_, 0x4000_004F) => app::Key::Right,
         (40, _) | (_, 13) | (_, 0x4000_0058) => app::Key::Ok,
-        (482, _) | (461, _) | (_, 27) | (_, 8) => app::Key::Back,
+        (482, _) | (461, _) | (_, 0x4000_010E) | (_, 27) | (_, 8) => app::Key::Back,
+        (450, _) | (_, 0x4000_0105) => app::Key::Play,
+        (451, _) => app::Key::FastForward,
+        (452, _) => app::Key::Rewind,
         _ => return None,
     })
 }
@@ -133,22 +136,24 @@ fn run() -> anyhow::Result<()> {
     let proxy = proxy.ok_or_else(|| anyhow::anyhow!("no free port for the proxy"))?;
     let mut player = player::Player::new(lunah, replies, proxy, APP_ID, window_id);
     player.keep_screensaver_away();
-    // {"fake_break":[from_s,len_s]}: a commercial break made up in the live stream (the backup fills it).
-    if let Some(b) = params["fake_break"].as_array() {
-        let s = |i: usize| Duration::from_secs_f64(b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0));
-        player.proxy.set_fake_break(s(0), s(1));
-    }
-    // Issue 1 hooks: {"fake_stuck":[from_s,len_s]} Twitch's playlist stops moving for a while; {"fake_error":at_s}
-    // one fetch fails; {"allow_repeats":true} the timeline appends repeats as 0.1.0 did.
-    if let Some(b) = params["fake_stuck"].as_array() {
-        let s = |i: usize| Duration::from_secs_f64(b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0));
-        player.proxy.set_fake_stuck(s(0), s(1));
-    }
-    if let Some(at) = params["fake_error"].as_f64() {
-        player.proxy.set_fake_error(Duration::from_secs_f64(at));
-    }
-    if params["allow_repeats"].as_bool() == Some(true) {
-        player.proxy.set_allow_repeats(true);
+    #[cfg(feature = "test-hooks")]
+    {
+        let secs_opt = |v: Option<f64>| Duration::from_secs_f64(v.filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(0.0));
+        // {"fake_break":[from_s,len_s]}: a commercial break made up in the live stream (the backup fills it).
+        if let Some(b) = params["fake_break"].as_array() {
+            player.proxy.set_fake_break(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
+        }
+        // Issue 1 hooks: {"fake_stuck":[from_s,len_s]} Twitch's playlist stops moving for a while; {"fake_error":at_s}
+        // one fetch fails; {"allow_repeats":true} the timeline appends repeats as 0.1.0 did.
+        if let Some(b) = params["fake_stuck"].as_array() {
+            player.proxy.set_fake_stuck(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
+        }
+        if let Some(at) = params["fake_error"].as_f64().filter(|x| x.is_finite() && *x >= 0.0) {
+            player.proxy.set_fake_error(Duration::from_secs_f64(at));
+        }
+        if params["allow_repeats"].as_bool() == Some(true) {
+            player.proxy.set_allow_repeats(true);
+        }
     }
 
     // The app's writable folder (data/, shipped 0777 in the ipk: the app runs unprivileged), and a saved
@@ -162,14 +167,17 @@ fn run() -> anyhow::Result<()> {
         account = Some("Profile".into());
     }
     log(&format!("signed in: {}", token.is_some()));
-    // {"fail_lists":N}: the first N lists asked fail as no answer ({"fail_refused":true}: as Twitch refusing).
-    catalog::FAIL_LISTS.store(params["fail_lists"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
-    catalog::FAIL_REFUSED.store(params["fail_refused"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(feature = "test-hooks")]
+    {
+        // {"fail_lists":N}: the first N lists asked fail as no answer ({"fail_refused":true}: as Twitch refusing).
+        catalog::FAIL_LISTS.store(params["fail_lists"].as_u64().unwrap_or(0) as u32, std::sync::atomic::Ordering::Relaxed);
+        catalog::FAIL_REFUSED.store(params["fail_refused"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+    }
     // (the proxy asks a subscribers-only stream again with the account)
     player.proxy.set_auth(token.clone());
     let catalog = catalog::Catalog::start(token.clone());
     let mut app = app::App::new(&catalog, &data, account, token);
-    // Test hooks: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
+    // Launch parameter: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
     // {"profile":"<login>"} opens a channel's page.
     player.silent = params["mute"].as_bool().unwrap_or(false);
     // {"say":"<line>"} posts that line in the chat with the signed-in account: only in builds made with
@@ -178,18 +186,21 @@ fn run() -> anyhow::Result<()> {
     {
         app.say = params["say"].as_str().map(str::to_string);
     }
-    // {"mature":true}: Settings' Mature Content Warning on for this run (not saved), to see the gate.
-    if params["mature"].as_bool() == Some(true) {
-        app.warn_mature();
-    }
-    // {"prefs":{...}}: settings for this run only (prefs.json keys); {"chatsettings":true}: Settings › Live Chat.
-    if params["prefs"].is_object() {
-        app.prefs_for_run(&params["prefs"]);
-    }
-    // {"stalls":N}: N stalls made up in the playback on screen, one every 8 s (Auto steps down after two).
-    app.fake_stalls(params["stalls"].as_u64().unwrap_or(0) as u32);
-    if params["chatsettings"].as_bool() == Some(true) {
-        app.open_chat_settings();
+    #[cfg(feature = "test-hooks")]
+    {
+        // {"mature":true}: Settings' Mature Content Warning on for this run (not saved), to see the gate.
+        if params["mature"].as_bool() == Some(true) {
+            app.warn_mature();
+        }
+        // {"prefs":{...}}: settings for this run only (prefs.json keys); {"chatsettings":true}: Settings › Live Chat.
+        if params["prefs"].is_object() {
+            app.prefs_for_run(&params["prefs"]);
+        }
+        // {"stalls":N}: N stalls made up in the playback on screen, one every 8 s (Auto steps down after two).
+        app.fake_stalls(params["stalls"].as_u64().unwrap_or(0) as u32);
+        if params["chatsettings"].as_bool() == Some(true) {
+            app.open_chat_settings();
+        }
     }
     // Test hook: {"tab":"favorites"} opens that menu item (Home, History, Favorites, Following, Browse, Search, Settings).
     if let Some(tab) = params["tab"].as_str() {
@@ -214,6 +225,7 @@ fn run() -> anyhow::Result<()> {
     // Test hook: {"keys":"right,right,ok,back"} presses those keys one by one (every 2.5 s or "key_ms", from 8 s);
     // "wait" lets one turn pass; "okdown" and "okup" press and release OK apart (OK held: "okdown,okup" with key_ms
     // over 400). Every other key is pressed and released at once.
+    #[cfg(feature = "test-hooks")]
     let mut script: std::collections::VecDeque<Option<(app::Key, u8)>> = params["keys"]
         .as_str()
         .unwrap_or_default()
@@ -231,6 +243,7 @@ fn run() -> anyhow::Result<()> {
             _ => None,
         })
         .collect();
+    #[cfg(feature = "test-hooks")]
     let mut next_key = Instant::now() + Duration::from_secs(8);
     let t0 = Instant::now();
     let mut last = Instant::now();
@@ -275,6 +288,7 @@ fn run() -> anyhow::Result<()> {
                 _ => {}
             }
         }
+        #[cfg(feature = "test-hooks")]
         if !script.is_empty() && Instant::now() >= next_key {
             next_key = Instant::now() + Duration::from_millis(params["key_ms"].as_u64().unwrap_or(2500));
             if let Some((k, how)) = script.pop_front().flatten() {

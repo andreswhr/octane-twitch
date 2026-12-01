@@ -1,4 +1,4 @@
-//! The few SDL2 / GLES2 / libdl entry points the PoC needs (linked by soname via stubs on the TV).
+//! The few SDL2 / GLES2 / libdl entry points the app needs (linked by soname via stubs on the TV).
 #![allow(non_snake_case, dead_code)]
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -65,7 +65,6 @@ extern "C" {
     pub fn SDL_GetWindowSize(w: *mut c_void, x: *mut c_int, y: *mut c_int);
     pub fn SDL_StartTextInput();
     pub fn SDL_StopTextInput();
-    pub fn SDL_Delay(ms: u32);
 
     pub fn glClearColor(r: f32, g: f32, b: f32, a: f32);
     pub fn glClear(mask: u32);

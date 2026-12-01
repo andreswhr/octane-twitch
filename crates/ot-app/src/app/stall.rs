@@ -39,6 +39,7 @@ impl Default for Stalls {
 
 impl App {
     /// Test hook {"stalls":N}.
+    #[cfg(feature = "test-hooks")]
     pub fn fake_stalls(&mut self, n: u32) {
         self.stalls.fake = n;
     }

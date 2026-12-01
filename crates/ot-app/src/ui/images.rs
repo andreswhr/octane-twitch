@@ -9,7 +9,7 @@ use super::palette::Palette;
 use image::AnimationDecoder;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 const MAX_FRAMES: usize = 48;
@@ -54,9 +54,14 @@ struct Decoded {
     anim: Option<Anim>,
 }
 
+struct JobQueue {
+    queue: VecDeque<String>,
+    closed: bool,
+}
+
 pub struct Images {
     slots: HashMap<String, Slot>,
-    jobs: Arc<Mutex<VecDeque<String>>>,
+    jobs: Arc<(Mutex<JobQueue>, Condvar)>,
     done: Receiver<(String, Option<Decoded>)>,
     _tx: Sender<(String, Option<Decoded>)>,
     t0: Instant,
@@ -139,18 +144,26 @@ fn decode(b: &[u8]) -> Option<Decoded> {
 
 impl Images {
     pub fn new(workers: usize) -> Images {
-        let jobs: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let jobs = Arc::new((Mutex::new(JobQueue { queue: VecDeque::new(), closed: false }), Condvar::new()));
         let (tx, done) = channel();
         for i in 0..workers {
             let (jobs, tx) = (jobs.clone(), tx.clone());
             let _ = std::thread::Builder::new().name(format!("ot-img{i}")).spawn(move || {
                 let agent = ot_core::http::agent("Mozilla/5.0 (Web0S; Linux/SmartTV)");
+                let (lock, cvar) = &*jobs;
                 loop {
-                    let job = jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_back(); // newest first: what the screen asks now
-                    let Some(url) = job else {
-                        std::thread::sleep(std::time::Duration::from_millis(30));
-                        continue;
+                    let url = {
+                        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while g.queue.is_empty() && !g.closed {
+                            g = cvar.wait(g).unwrap_or_else(|e| e.into_inner());
+                        }
+                        if g.closed {
+                            return;
+                        }
+                        // newest first: what the screen asks now
+                        g.queue.pop_back()
                     };
+                    let Some(url) = url else { continue };
                     let px = ot_core::http::get_bytes(&agent, &url).ok().and_then(|b| decode(&b));
                     if tx.send((url, px)).is_err() {
                         return;
@@ -168,7 +181,9 @@ impl Images {
         }
         if !self.slots.contains_key(url) {
             self.slots.insert(url.to_string(), Slot::Loading);
-            self.jobs.lock().unwrap_or_else(|e| e.into_inner()).push_back(url.to_string());
+            let (lock, cvar) = &*self.jobs;
+            lock.lock().unwrap_or_else(|e| e.into_inner()).queue.push_back(url.to_string());
+            cvar.notify_one();
         }
         match self.slots.get_mut(url) {
             Some(Slot::Ready(r)) => {
@@ -272,5 +287,13 @@ impl Images {
     #[allow(dead_code)]
     pub fn forget(&mut self, url: &str) {
         self.slots.remove(url);
+    }
+}
+
+impl Drop for Images {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.jobs;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
+        cvar.notify_all();
     }
 }

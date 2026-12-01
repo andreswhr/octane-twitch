@@ -17,6 +17,7 @@ impl App {
     }
 
     /// Test hook: settings for this run only (not saved unless changed here), as prefs.json keys.
+    #[cfg(feature = "test-hooks")]
     pub fn prefs_for_run(&mut self, over: &serde_json::Value) {
         let mut v = serde_json::to_value(&self.prefs).unwrap_or_default();
         if let (Some(m), Some(o)) = (v.as_object_mut(), over.as_object()) {
@@ -30,7 +31,7 @@ impl App {
         }
     }
 
-    /// Test hook: Settings › Live Chat opened.
+    /// Launch parameter: opens a top-level tab (or Settings).
     pub fn open_tab(&mut self, name: &str, catalog: &Catalog) {
         if let Some(i) = self.menu_items().iter().position(|m| m.eq_ignore_ascii_case(name)) {
             self.go(i, catalog);
@@ -40,12 +41,14 @@ impl App {
         }
     }
 
+    #[cfg(feature = "test-hooks")]
     pub fn open_chat_settings(&mut self) {
         self.chatset = Some(crate::chatset::ChatSettings::open());
         self.screen = Screen::ChatSettings;
     }
 
     /// Test hook: the Mature Content Warning on for this run (not saved).
+    #[cfg(feature = "test-hooks")]
     pub fn warn_mature(&mut self) {
         self.prefs.mature_warning = true;
     }

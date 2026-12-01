@@ -1,5 +1,5 @@
-//! What the screens show, asked on a worker thread: Home's rows (as bolli's home.ts: followed live channels
-//! when signed in, live channels, categories) and a category's live channels.
+//! What the screens show and ask on a worker thread: Home, Following, Favorites, History, Browse, Search,
+//! channel pages, categories, VOD/clip playback, and account actions (follow, not interested).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};

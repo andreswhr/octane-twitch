@@ -314,6 +314,7 @@ impl ChatSettings {
                 }
                 return Done::Changed;
             }
+            _ => {}
         }
         Done::Stay
     }
@@ -354,6 +355,7 @@ impl ChatSettings {
                     n.y += down;
                 }
             }
+            _ => {}
         }
         self.arranging = Some((resize, chatlayout::fitted(n)));
         Done::Stay
@@ -414,7 +416,7 @@ impl ChatSettings {
             if let Some((at, since)) = self.shine {
                 let e = since.elapsed().as_millis() as f32 / SHINE_MS as f32;
                 if at == i && e < 1.0 {
-                    let k = (e * std::f32::consts::PI * 2.0).sin().abs();
+                    let k = crate::ui::palette::sin_f32(e * std::f32::consts::PI * 2.0).abs();
                     g.rrect(px + 16.0, y, pw - 32.0, rh - 6.0, 14.0, alpha(rgba(255, 255, 255, 255), 0.25 * k));
                 }
             }
