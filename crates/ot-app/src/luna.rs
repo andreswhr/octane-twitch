@@ -188,7 +188,7 @@ impl Luna {
 
     /// Sends a call; every reply (several for a subscription) comes back tagged with `tag`.
     pub fn call(&self, uri: &str, payload: &str, tag: u64) -> anyhow::Result<std::ffi::c_ulong> {
-        let s = SYMS.get().unwrap();
+        let s = SYMS.get().ok_or_else(|| anyhow::anyhow!("luna not opened"))?;
         let mut tok: std::ffi::c_ulong = 0;
         let mut e = err_buf();
         let ok = unsafe {

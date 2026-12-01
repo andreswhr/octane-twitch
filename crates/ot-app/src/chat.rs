@@ -195,9 +195,10 @@ impl AvatarAsker {
             Err(e) => {
                 crate::log(&format!("chat: avatars: {e:#}"));
                 // Asked again later (bolli FAILED_MS).
-                for id in ids {
-                    self.seen.remove(&id);
+                for id in &ids {
+                    self.seen.remove(id);
                 }
+                self.seen_order.retain(|x| !ids.contains(x));
             }
         }
     }
@@ -289,7 +290,7 @@ impl ChatPanel {
         let want = Arc::new(AtomicBool::new(false));
         let mut asker = AvatarAsker::new(want.clone());
         let _ = tx.send(Up::Line(Line::system(WELCOME)));
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("ot-chat".into())
             .spawn(move || {
                 let tw = ot_core::twitch::Twitch::new(Default::default(), None);
@@ -375,8 +376,9 @@ impl ChatPanel {
                         }
                     }
                 }
-            })
-            .unwrap();
+            }) {
+            crate::log(&format!("chat: spawn failed: {e}"));
+        }
         let mut p = ChatPanel::new(stop, rx, out, login);
         p.want_avatars = want;
         p
@@ -393,7 +395,7 @@ impl ChatPanel {
         let (st, ps, pl, vid, ch) = (stop.clone(), pos.clone(), playing.clone(), video_id.to_string(), login.to_string());
         let want = Arc::new(AtomicBool::new(false));
         let mut asker = AvatarAsker::new(want.clone());
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("ot-replay".into())
             .spawn(move || {
                 use ot_core::vodchat::{self, ChatReplay};
@@ -435,8 +437,9 @@ impl ChatPanel {
                         }
                     }
                 }
-            })
-            .unwrap();
+            }) {
+            crate::log(&format!("chat: spawn failed: {e}"));
+        }
         let mut p = ChatPanel::new(stop, rx, out, video_id);
         p.can_send = Some(false);
         p.replay = Some((pos, playing));

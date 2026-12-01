@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const MAX_CLIENTS: usize = 16;
+const MAX_CLIENTS: usize = 64;
 const MAX_LINE_BYTES: usize = 8192;
 const MAX_HEADERS: usize = 64;
 
@@ -107,8 +107,9 @@ impl Proxy {
         let active = Arc::new(AtomicUsize::new(0));
         std::thread::Builder::new().name("ot-http".into()).spawn(move || {
             for conn in listener.incoming() {
-                let Ok(stream) = conn else { continue };
+                let Ok(mut stream) = conn else { continue };
                 if active.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < MAX_CLIENTS).then_some(n + 1)).is_err() {
+                    let _ = stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     continue;
                 }
                 let guard = ClientGuard(active.clone());
@@ -223,7 +224,10 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                     log(&format!("session {login}: main {} {}, backup {}, [{}]", s.main.way.player_type, s.main.quality, s.backup_quality(), s.timeline.sketch()));
                     let mut g = st.lock().unwrap();
                     if g.epoch == want_epoch && g.want.is_none() {
-                        g.playlist = s.timeline.render();
+                        if !s.timeline.segments().is_empty() {
+                            g.playlist = s.timeline.render();
+                            g.generation += 1;
+                        }
                         g.in_break = s.timeline.in_break();
                         g.breaks = s.timeline.stats.breaks;
                         g.qualities = s.main.variants.clone();
@@ -231,7 +235,6 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                         g.inf = s.main.inf.clone();
                         g.high = s.main.playing_high;
                         g.session = Some(s);
-                        g.generation += 1;
                         g.error = None;
                     }
                 }
@@ -289,7 +292,13 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
         let mut g = st.lock().unwrap();
         if g.session.is_none() && g.want.is_none() && g.epoch == lent_at {
             if let Some(s) = taken {
-                g.playlist = s.timeline.render();
+                if !s.timeline.segments().is_empty() {
+                    let was_empty = g.playlist.is_empty();
+                    g.playlist = s.timeline.render();
+                    if was_empty {
+                        g.generation += 1;
+                    }
+                }
                 g.in_break = s.timeline.in_break();
                 g.breaks = s.timeline.stats.breaks;
                 g.session = Some(s);

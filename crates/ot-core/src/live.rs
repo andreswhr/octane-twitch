@@ -190,7 +190,11 @@ impl Upstream {
         }
         let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
         let new = self.cursor.select(p.segments);
-        if !new.is_empty() || self.last_new.is_none() {
+        if p.ended && new.is_empty() {
+            // Stream ended normally (#EXT-X-ENDLIST): re-resolve on the next refresh instead of waiting STALL.
+            self.url = None;
+            self.last_new = None;
+        } else if !new.is_empty() || self.last_new.is_none() {
             self.last_new = Some(Instant::now());
         }
         Ok(new)

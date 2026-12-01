@@ -93,7 +93,7 @@ impl Timeline {
             self.stats.repeats += 1;
             // (the test hook keeps it, as 0.1.0 did: counted only)
             if !self.allow_repeats {
-                self.disc_pending |= src == Source::Main && s.discontinuity;
+                self.disc_pending |= s.discontinuity;
                 return;
             }
         }
@@ -110,7 +110,7 @@ impl Timeline {
         let pending = std::mem::take(&mut self.disc_pending);
         let disc = match &self.last {
             None => false,
-            Some((ls, lm)) => *ls != src || *lm != s.map || (src == Source::Main && s.discontinuity) || pending,
+            Some((ls, lm)) => *ls != src || *lm != s.map || s.discontinuity || pending,
         };
         self.segs.push(OutSeg { uri: s.uri.clone(), duration: s.duration, map: s.map.clone(), discontinuity: disc, source: src });
         self.last = Some((src, s.map.clone()));
@@ -320,5 +320,17 @@ mod tests {
         // A real rejoin repeat on main at 12:00:14 is still dropped.
         t.push(&[dated_min(3, 0, 14, "live", "m")], &[], "live");
         assert_eq!(t.stats.repeats, 1);
+    }
+
+    #[test]
+    fn backup_discontinuity_is_emitted_even_without_map_change() {
+        let ts = |seq: u64, disc: bool| Segment {
+            seq, duration: 2.0, title: "live".into(), uri: format!("https://c/{seq}.ts"),
+            map: None, program_date_time: None, discontinuity: disc,
+        };
+        let mut t = Timeline::new(8);
+        t.push(&[seg(0, "Amazon|1", "ad")], &[ts(10, false)], "live");
+        t.push(&[seg(1, "Amazon|1", "ad")], &[ts(500, true)], "live");
+        assert_eq!(t.sketch(), "b|b");
     }
 }

@@ -5,6 +5,7 @@
 #![allow(non_snake_case)]
 
 use super::gfx::{Color, Gfx, Texture};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CString};
 
@@ -45,9 +46,10 @@ pub struct Text {
     fonts: HashMap<(i32, Weight, bool), *mut c_void>,
     /// Whether Inter has a character (else the fallback draws it).
     has: HashMap<char, bool>,
-    cache: HashMap<(String, i32, Weight), Texture>,
-    /// Entries used this frame (the rest are dropped when the cache grows).
-    used: HashMap<(String, i32, Weight), u64>,
+    cache: HashMap<(i32, Weight), HashMap<String, (Texture, u64)>>,
+    cache_len: usize,
+    widths: HashMap<(i32, Weight), HashMap<String, f32>>,
+    widths_len: usize,
     frame: u64,
     /// Twemoji pictures for emoji in any text (ui/emoji.rs): a small loader of their own.
     emoji: super::images::Images,
@@ -57,10 +59,24 @@ impl Text {
     pub fn new(font_path: &str) -> anyhow::Result<Text> {
         anyhow::ensure!(unsafe { TTF_Init() } == 0, "TTF_Init failed");
         let fallback = FALLBACKS.iter().find(|p| std::path::Path::new(p).exists()).and_then(|p| CString::new(*p).ok());
-        Ok(Text { path: CString::new(font_path)?, fallback, fonts: HashMap::new(), has: HashMap::new(), cache: HashMap::new(), used: HashMap::new(), frame: 0, emoji: super::images::Images::new(1) })
+        Ok(Text {
+            path: CString::new(font_path)?,
+            fallback,
+            fonts: HashMap::new(),
+            has: HashMap::new(),
+            cache: HashMap::new(),
+            cache_len: 0,
+            widths: HashMap::new(),
+            widths_len: 0,
+            frame: 0,
+            emoji: super::images::Images::new(1),
+        })
     }
 
     fn font_of(&mut self, px: i32, w: Weight, fb: bool) -> *mut c_void {
+        if let Some(&f) = self.fonts.get(&(px, w, fb)) {
+            return f;
+        }
         let path = if fb {
             match &self.fallback {
                 Some(p) => p.clone(),
@@ -69,13 +85,15 @@ impl Text {
         } else {
             self.path.clone()
         };
-        *self.fonts.entry((px, w, fb)).or_insert_with(|| unsafe {
+        let f = unsafe {
             let f = TTF_OpenFont(path.as_ptr(), px);
             if !f.is_null() && w == Weight::Bold {
                 TTF_SetFontStyle(f, TTF_STYLE_BOLD);
             }
             f
-        })
+        };
+        self.fonts.insert((px, w, fb), f);
+        f
     }
 
     /// `s` in runs of (text, drawn with the fallback font).
@@ -120,8 +138,25 @@ impl Text {
     }
 
     fn measure_plain(&mut self, s: &str, px: i32, w: Weight) -> f32 {
-        let s: &str = &displayable(s);
-        self.runs(s).iter().map(|(r, fb)| self.size_of(r, px, w, *fb)).sum()
+        let s = displayable(s);
+        if s.is_empty() {
+            return 0.0;
+        }
+        if let Some(&width) = self.widths.get(&(px, w)).and_then(|m| m.get(s.as_ref())) {
+            return width;
+        }
+        let width = if self.fallback.is_none() || s.is_ascii() {
+            self.size_of(&s, px, w, false)
+        } else {
+            self.runs(&s).iter().map(|(r, fb)| self.size_of(r, px, w, *fb)).sum()
+        };
+        if self.widths_len >= 2000 {
+            self.widths.clear();
+            self.widths_len = 0;
+        }
+        self.widths.entry((px, w)).or_default().insert(s.into_owned(), width);
+        self.widths_len += 1;
+        width
     }
 
     /// One run as an alpha bitmap (w, h, ascent).
@@ -198,39 +233,47 @@ impl Text {
     }
 
     fn texture(&mut self, s: &str, px: i32, w: Weight) -> Option<&Texture> {
-        let s: &str = &displayable(s);
-        let key = (s.to_string(), px, w);
-        if !self.cache.contains_key(&key) {
-            if s.is_empty() {
-                return None;
-            }
-            let parts: Vec<(Vec<u8>, i32, i32, i32)> = self.runs(s).iter().filter_map(|(r, fb)| self.render(r, px, w, *fb)).collect();
-            if parts.is_empty() {
-                return None;
-            }
-            // Joined on one baseline.
-            let asc = parts.iter().map(|p| p.3).max().unwrap_or(0);
-            let tw: i32 = parts.iter().map(|p| p.1).sum();
-            let th = parts.iter().map(|p| asc - p.3 + p.2).max().unwrap_or(0);
-            let mut a = vec![0u8; (tw * th) as usize];
-            let mut x0 = 0;
-            for (px_a, pw, ph, pasc) in &parts {
-                let dy = asc - pasc;
-                for y in 0..*ph {
-                    let ty = y + dy;
-                    if ty < 0 || ty >= th {
-                        continue;
-                    }
-                    let src = &px_a[(y * pw) as usize..((y + 1) * pw) as usize];
-                    let d = (ty * tw + x0) as usize;
-                    a[d..d + *pw as usize].copy_from_slice(src);
-                }
-                x0 += pw;
-            }
-            self.cache.insert(key.clone(), Texture::upload(&a, tw, th, true, 1.0));
+        let s = displayable(s);
+        if s.is_empty() {
+            return None;
         }
-        self.used.insert(key.clone(), self.frame);
-        self.cache.get(&key)
+        if self.cache.get(&(px, w)).is_some_and(|m| m.contains_key(s.as_ref())) {
+            let entry = self.cache.get_mut(&(px, w)).unwrap().get_mut(s.as_ref()).unwrap();
+            entry.1 = self.frame;
+            return Some(&entry.0);
+        }
+        let parts: Vec<(Vec<u8>, i32, i32, i32)> = self.runs(&s).iter().filter_map(|(r, fb)| self.render(r, px, w, *fb)).collect();
+        if parts.is_empty() {
+            return None;
+        }
+        // Joined on one baseline.
+        let asc = parts.iter().map(|p| p.3).max().unwrap_or(0);
+        let tw: i32 = parts.iter().map(|p| p.1).sum();
+        let th = parts.iter().map(|p| asc - p.3 + p.2).max().unwrap_or(0);
+        if tw <= 0 || th <= 0 {
+            return None;
+        }
+        let mut a = vec![0u8; (tw * th) as usize];
+        let mut x0 = 0;
+        for (px_a, pw, ph, pasc) in &parts {
+            let dy = asc - pasc;
+            for y in 0..*ph {
+                let ty = y + dy;
+                if ty < 0 || ty >= th {
+                    continue;
+                }
+                let src = &px_a[(y * pw) as usize..((y + 1) * pw) as usize];
+                let d = (ty * tw + x0) as usize;
+                a[d..d + *pw as usize].copy_from_slice(src);
+            }
+            x0 += pw;
+        }
+        let tex = Texture::upload(&a, tw, th, true, 1.0);
+        let key = s.into_owned();
+        let map = self.cache.entry((px, w)).or_default();
+        map.insert(key.clone(), (tex, self.frame));
+        self.cache_len += 1;
+        Some(&map.get(&key).unwrap().0)
     }
 
     /// A string with emoji in pieces: each text (its edge spaces as gaps) or emoji with its width.
@@ -243,7 +286,7 @@ impl Text {
                 super::emoji::Piece::Text(t) => {
                     let lead = if t.starts_with(char::is_whitespace) { gap } else { 0.0 };
                     let trail = if t.ends_with(char::is_whitespace) && !t.trim().is_empty() { gap } else { 0.0 };
-                    let inner = displayable(&t);
+                    let inner = displayable(&t).into_owned();
                     let tw = if inner.is_empty() { 0.0 } else { self.measure_plain(&inner, px, w) };
                     // (a piece of spaces only is one gap)
                     let width = if inner.is_empty() { if t.is_empty() { 0.0 } else { gap } } else { lead + tw + trail };
@@ -296,7 +339,13 @@ impl Text {
 
     /// Centred on cx.
     pub fn draw_centered(&mut self, g: &mut Gfx, s: &str, cx: f32, y: f32, px: i32, w: Weight, c: Color) {
-        let tw = self.measure(s, px, w);
+        let tw = if super::emoji::has_emoji(s) {
+            self.measure(s, px, w)
+        } else if let Some(t) = self.texture(s, px, w) {
+            t.w as f32
+        } else {
+            self.measure_plain(s, px, w)
+        };
         self.draw(g, s, cx - tw / 2.0, y, px, w, c);
     }
 
@@ -304,19 +353,28 @@ impl Text {
     pub fn end_frame(&mut self) {
         self.frame += 1;
         self.emoji.pump(2);
-        if self.cache.len() > 600 {
+        if self.cache_len > 600 {
             let now = self.frame;
-            let old: Vec<_> = self.used.iter().filter(|(_, f)| now - **f > 120).map(|(k, _)| k.clone()).collect();
-            for k in old {
-                self.used.remove(&k);
-                self.cache.remove(&k);
+            let mut n = 0usize;
+            for m in self.cache.values_mut() {
+                m.retain(|_, (_, f)| now.saturating_sub(*f) <= 120);
+                n += m.len();
             }
+            self.cache_len = n;
         }
     }
 }
 
 /// What Inter can draw: emoji and pictographs are left out (they drew as boxes) until an emoji font is bundled.
-fn displayable(s: &str) -> String {
+fn displayable(s: &str) -> Cow<'_, str> {
+    if s.is_ascii()
+        && !s.starts_with(char::is_whitespace)
+        && !s.ends_with(char::is_whitespace)
+        && !s.contains("  ")
+        && !s.bytes().any(|b| matches!(b, b'\n' | b'\r' | b'\t'))
+    {
+        return Cow::Borrowed(s);
+    }
     let out: String = s
         .chars()
         .filter(|&c| {
@@ -324,5 +382,5 @@ fn displayable(s: &str) -> String {
             !(u >= 0x1F000 || (0x2600..=0x27BF).contains(&u) || u == 0xFE0F || u == 0x200D || (0x2B00..=0x2BFF).contains(&u))
         })
         .collect();
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    Cow::Owned(out.split_whitespace().collect::<Vec<_>>().join(" "))
 }

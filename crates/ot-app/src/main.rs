@@ -25,22 +25,47 @@ use std::time::{Duration, Instant};
 
 const APP_ID: &str = "io.github.andreswhr.octane.twitch";
 const DIR: &str = "/tmp/octane-twitch";
+const LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
-static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
+static LOG: Mutex<Option<(std::fs::File, u64)>> = Mutex::new(None);
+
+fn format_log_line(msg: &str) -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    format!("{:02}:{:02}:{:02}.{:03} {msg}\n", (t / 3_600_000) % 24, (t / 60_000) % 60, (t / 1000) % 60, t % 1000)
+}
 
 fn log(msg: &str) {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let line = format!("{:02}:{:02}:{:02}.{:03} {msg}\n", (t / 3_600_000) % 24, (t / 60_000) % 60, (t / 1000) % 60, t % 1000);
+    let line = format_log_line(msg);
     eprint!("{line}");
-    if let Some(f) = LOG.lock().unwrap().as_mut() {
-        let _ = f.write_all(line.as_bytes());
+    let mut g = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((f, written)) = g.as_mut() {
+        if *written + line.len() as u64 > LOG_MAX_BYTES {
+            let _ = f.flush();
+            let _ = std::fs::rename(format!("{DIR}/app.log"), format!("{DIR}/app.log.1"));
+            *g = std::fs::File::create(format!("{DIR}/app.log")).ok().map(|nf| (nf, 0));
+        }
+    }
+    if let Some((f, written)) = g.as_mut() {
+        if f.write_all(line.as_bytes()).is_ok() {
+            *written += line.len() as u64;
+        }
     }
 }
 
 fn main() {
     let _ = std::fs::create_dir_all(DIR);
-    *LOG.lock().unwrap() = std::fs::File::create(format!("{DIR}/app.log")).ok();
-    std::panic::set_hook(Box::new(|p| log(&format!("PANIC: {p}"))));
+    *LOG.lock().unwrap_or_else(|e| e.into_inner()) = std::fs::File::create(format!("{DIR}/app.log")).ok().map(|f| (f, 0));
+    std::panic::set_hook(Box::new(|p| {
+        let line = format_log_line(&format!("PANIC: {p}"));
+        eprint!("{line}");
+        if let Ok(mut g) = LOG.try_lock() {
+            if let Some((f, written)) = g.as_mut() {
+                if f.write_all(line.as_bytes()).is_ok() {
+                    *written += line.len() as u64;
+                }
+            }
+        }
+    }));
     if let Err(e) = run() {
         log(&format!("fatal: {e:#}"));
         std::process::exit(1);
@@ -142,8 +167,8 @@ fn run() -> anyhow::Result<()> {
     catalog::FAIL_REFUSED.store(params["fail_refused"].as_bool().unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
     // (the proxy asks a subscribers-only stream again with the account)
     player.proxy.set_auth(token.clone());
-    let catalog = catalog::Catalog::start(token);
-    let mut app = app::App::new(&catalog, &data, account);
+    let catalog = catalog::Catalog::start(token.clone());
+    let mut app = app::App::new(&catalog, &data, account, token);
     // Test hooks: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
     // {"profile":"<login>"} opens a channel's page.
     player.silent = params["mute"].as_bool().unwrap_or(false);

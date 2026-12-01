@@ -17,8 +17,9 @@ const MAX_FRAMES: usize = 48;
 const MAX_READ: usize = 240;
 const ANIM_H: u32 = 56;
 const SHEET_W: u32 = 2048;
-/// Kept at most this many pictures before the ones not drawn lately go.
+/// Kept at most this many pictures (or bytes of RGBA8 VRAM) before the ones not drawn lately go.
 const MAX_SLOTS: usize = 450;
+const MAX_VRAM_BYTES: usize = 64 * 1024 * 1024;
 const KEEP_S: u64 = 30;
 
 /// A sprite sheet's layout: frames of fw x fh, `cols` to a row, each shown until its `ends` (ms, cumulative).
@@ -32,6 +33,7 @@ pub struct Anim {
 
 struct ReadyImg {
     tex: Texture,
+    bytes: usize,
     palette: Palette,
     loaded_at: Instant,
     anim: Option<Anim>,
@@ -41,7 +43,7 @@ struct ReadyImg {
 enum Slot {
     Loading,
     Ready(ReadyImg),
-    Failed,
+    Failed(Instant),
 }
 
 struct Decoded {
@@ -82,19 +84,22 @@ fn decode_anim(b: &[u8]) -> Option<Decoded> {
         let ms = if d == 0 { 100 } else { n / d };
         if ms < 20 { 100 } else { ms }
     };
-    let step = frames.len().div_ceil(MAX_FRAMES);
-    let delays: Vec<u32> = frames.chunks(step).map(|c| c.iter().map(ms_of).sum()).collect();
-    let frames: Vec<image::Frame> = frames.into_iter().step_by(step).collect();
-    if frames.len() < 2 {
-        return None;
-    }
-    let (w0, h0) = frames[0].buffer().dimensions();
+    let (w0, h0) = frames.first()?.buffer().dimensions();
     if w0 == 0 || h0 == 0 {
         return None;
     }
     let fh = h0.min(ANIM_H);
     let fw = ((w0 as f32 * fh as f32 / h0 as f32).round() as u32).clamp(1, SHEET_W);
-    let cols = (SHEET_W / fw).max(1).min(frames.len() as u32);
+    let cols_max = (SHEET_W / fw).max(1);
+    let rows_max = (SHEET_W / fh).max(1);
+    let max_frames = ((cols_max * rows_max) as usize).min(MAX_FRAMES).max(1);
+    let step = frames.len().div_ceil(max_frames);
+    let delays: Vec<u32> = frames.chunks(step).map(|c| c.iter().map(ms_of).sum()).collect();
+    let frames: Vec<image::Frame> = frames.into_iter().step_by(step).collect();
+    if frames.len() < 2 {
+        return None;
+    }
+    let cols = cols_max.min(frames.len() as u32);
     let rows = (frames.len() as u32).div_ceil(cols);
     let (sw, sh) = (cols * fw, rows * fh);
     let mut sheet = vec![0u8; (sw * sh * 4) as usize];
@@ -141,7 +146,7 @@ impl Images {
             let _ = std::thread::Builder::new().name(format!("ot-img{i}")).spawn(move || {
                 let agent = ot_core::http::agent("Mozilla/5.0 (Web0S; Linux/SmartTV)");
                 loop {
-                    let job = jobs.lock().unwrap().pop_back(); // newest first: what the screen asks now
+                    let job = jobs.lock().unwrap_or_else(|e| e.into_inner()).pop_back(); // newest first: what the screen asks now
                     let Some(url) = job else {
                         std::thread::sleep(std::time::Duration::from_millis(30));
                         continue;
@@ -163,7 +168,7 @@ impl Images {
         }
         if !self.slots.contains_key(url) {
             self.slots.insert(url.to_string(), Slot::Loading);
-            self.jobs.lock().unwrap().push_back(url.to_string());
+            self.jobs.lock().unwrap_or_else(|e| e.into_inner()).push_back(url.to_string());
         }
         match self.slots.get_mut(url) {
             Some(Slot::Ready(r)) => {
@@ -228,10 +233,10 @@ impl Images {
     }
 
     pub fn failed(&self, url: &str) -> bool {
-        matches!(self.slots.get(url), Some(Slot::Failed))
+        matches!(self.slots.get(url), Some(Slot::Failed(_)))
     }
 
-    /// Once per frame: upload up to `n` decoded pictures; past MAX_SLOTS, let go of those not drawn lately.
+    /// Once per frame: upload up to `n` decoded pictures; past MAX_SLOTS or MAX_VRAM_BYTES, let go of those not drawn lately.
     pub fn pump(&mut self, n: usize) {
         for _ in 0..n {
             let Ok((url, px)) = self.done.try_recv() else { break };
@@ -241,19 +246,24 @@ impl Images {
             let slot = match px {
                 Some(d) => Slot::Ready(ReadyImg {
                     tex: Texture::upload(&d.px, d.w as i32, d.h as i32, false, 1.0),
+                    bytes: (d.w as usize) * (d.h as usize) * 4,
                     palette: d.palette,
                     loaded_at: Instant::now(),
                     anim: d.anim,
                     used: Instant::now(),
                 }),
-                None => Slot::Failed,
+                None => Slot::Failed(Instant::now()),
             };
             self.slots.insert(url, slot);
         }
-        if self.slots.len() > MAX_SLOTS {
+        let total_bytes: usize = self.slots.values().map(|s| match s {
+            Slot::Ready(r) => r.bytes,
+            _ => 0,
+        }).sum();
+        if self.slots.len() > MAX_SLOTS || total_bytes > MAX_VRAM_BYTES {
             self.slots.retain(|_, s| match s {
                 Slot::Ready(r) => r.used.elapsed().as_secs() < KEEP_S,
-                Slot::Failed => true,
+                Slot::Failed(at) => at.elapsed().as_secs() < KEEP_S,
                 Slot::Loading => true,
             });
         }

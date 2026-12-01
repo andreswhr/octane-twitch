@@ -52,9 +52,11 @@ extern "C" {
     fn glCreateShader(t: GLenum) -> GLuint;
     fn glShaderSource(s: GLuint, n: c_int, src: *const *const c_char, len: *const GLint);
     fn glCompileShader(s: GLuint);
+    fn glDeleteShader(s: GLuint);
     fn glGetShaderiv(s: GLuint, p: GLenum, out: *mut GLint);
     fn glGetShaderInfoLog(s: GLuint, n: c_int, len: *mut c_int, log: *mut c_char);
     fn glCreateProgram() -> GLuint;
+    fn glDeleteProgram(p: GLuint);
     fn glAttachShader(p: GLuint, s: GLuint);
     fn glLinkProgram(p: GLuint);
     fn glGetProgramiv(p: GLuint, q: GLenum, out: *mut GLint);
@@ -65,8 +67,10 @@ extern "C" {
     fn glUniform2f(l: GLint, a: f32, b: f32);
     fn glUniform1i(l: GLint, v: GLint);
     fn glGenBuffers(n: c_int, b: *mut GLuint);
+    fn glDeleteBuffers(n: c_int, b: *const GLuint);
     fn glBindBuffer(t: GLenum, b: GLuint);
     fn glBufferData(t: GLenum, size: isize, data: *const c_void, usage: GLenum);
+    fn glBufferSubData(t: GLenum, offset: isize, size: isize, data: *const c_void);
     fn glEnableVertexAttribArray(i: GLuint);
     fn glVertexAttribPointer(i: GLuint, size: GLint, t: GLenum, norm: u8, stride: c_int, off: *const c_void);
     fn glDrawArrays(mode: GLenum, first: GLint, count: c_int);
@@ -163,7 +167,7 @@ void main(){ float d = sdf(); float a = cover(d, 0.6 / uScale);\n\
   vec2 n = rel / max(vRect.zw, vec2(1.0)); n *= inversesqrt(dot(n, n) + 0.0001);\n\
   vec2 off = n * (vPar.z * e) * vec2(vPar.w, vPar.y);\n\
   vec2 sp = (vRect.xy - vRect.zw) + vCol.rg * 2.0 * vRect.zw; vec2 ds = vPos - sp; float sr = max(vRect.w, 1.0) * 1.5;\n\
-  float q = clamp(1.0 - dot(ds, ds) / (sr * sr) * 0.25, 0.0, 1.0); q *= q; float lens = vCol.b * q * q; off += ds * lens * 0.75 * vec2(vPar.w, vPar.y);\n\
+  vec2 ds_n = ds / sr; float q = clamp(1.0 - dot(ds_n, ds_n) * 0.25, 0.0, 1.0); q *= q; float lens = vCol.b * q * q; off += ds * lens * 0.75 * vec2(vPar.w, vPar.y);\n\
   vec3 c = vec3(texture2D(uTex, vUv - off * 1.4).r, texture2D(uTex, vUv - off).g, texture2D(uTex, vUv - off * 0.6).b);\n\
   float l = dot(c, vec3(0.299, 0.587, 0.114)); c = clamp(mix(vec3(l), c, 1.6 + 0.5 * lens) * (1.08 + 0.15 * lens) + 0.025 + 0.02 * lens, 0.0, 1.0);\n\
   c = mix(c, c * vec3(1.03, 0.94, 1.1) + vec3(0.012, 0.0, 0.03), e * 0.45);\n\
@@ -249,12 +253,16 @@ struct SavedState {
     opacity: Vec<f32>,
 }
 
+const VBO_CAP: usize = 24576;
+
 pub struct Gfx {
     progs: [Prog; 6],
     vbo: GLuint,
+    vbo_off: usize,
     vtx: Vec<Vtx>,
     cur: Option<P>,
     cur_tex: GLuint,
+    bound_prog: GLuint,
     surf_w: i32,
     surf_h: i32,
     scale: f32,
@@ -294,9 +302,14 @@ unsafe fn program(fs: &str) -> anyhow::Result<Prog> {
     glAttachShader(p, v);
     glAttachShader(p, f);
     glLinkProgram(p);
+    glDeleteShader(v);
+    glDeleteShader(f);
     let mut ok = 0;
     glGetProgramiv(p, GL_LINK_STATUS, &mut ok);
-    anyhow::ensure!(ok != 0, "gfx: link failed");
+    if ok == 0 {
+        glDeleteProgram(p);
+        anyhow::bail!("gfx: link failed");
+    }
     let a = |n: &str| glGetAttribLocation(p, cs(n).as_ptr());
     let u = |n: &str| glGetUniformLocation(p, cs(n).as_ptr());
     Ok(Prog { prog: p, a_pos: a("aPos"), a_uv: a("aUv"), a_col: a("aCol"), a_rect: a("aRect"), a_par: a("aPar"), u_scale: u("uScale"), u_view: u("uView"), u_tex: u("uTex") })
@@ -368,15 +381,20 @@ impl Gfx {
             ];
             let mut vbo = 0;
             glGenBuffers(1, &mut vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            glBufferData(GL_ARRAY_BUFFER, (VBO_CAP * std::mem::size_of::<Vtx>()) as isize, std::ptr::null(), GL_STREAM_DRAW);
+            glActiveTexture(GL_TEXTURE0);
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glViewport(0, 0, surf_w, surf_h);
             Ok(Gfx {
                 progs,
                 vbo,
-                vtx: Vec::with_capacity(24576),
+                vbo_off: 0,
+                vtx: Vec::with_capacity(VBO_CAP),
                 cur: None,
                 cur_tex: 0,
+                bound_prog: 0,
                 surf_w,
                 surf_h,
                 scale: surf_w as f32 / W,
@@ -427,8 +445,11 @@ impl Gfx {
     /// Clears (alpha 0 lets the video plane show through).
     pub fn begin(&mut self, clear: Color) {
         self.draw_calls = 0;
+        self.bound_prog = 0;
         unsafe {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glBindBuffer(GL_ARRAY_BUFFER, self.vbo);
+            glActiveTexture(GL_TEXTURE0);
             glDisable(GL_SCISSOR_TEST);
             let c = |s: u32| ((clear >> s) & 255) as f32 / 255.0;
             glClearColor(c(16), c(8), c(0), c(24));
@@ -454,6 +475,7 @@ impl Gfx {
         self.scale = t.w as f32 / W;
         self.cur = None;
         self.cur_tex = 0;
+        self.bound_prog = 0;
         unsafe {
             glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
             glViewport(0, 0, t.w, t.h);
@@ -474,6 +496,7 @@ impl Gfx {
             self.opacity = s.opacity;
             self.cur = None;
             self.cur_tex = 0;
+            self.bound_prog = 0;
             unsafe {
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 glViewport(0, 0, self.surf_w, self.surf_h);
@@ -515,30 +538,40 @@ impl Gfx {
             return;
         }
         let pr = self.progs[p as usize];
+        let n = self.vtx.len();
+        let stride = std::mem::size_of::<Vtx>();
         unsafe {
-            glUseProgram(pr.prog);
-            glUniform1f(pr.u_scale, self.scale);
-            glUniform2f(pr.u_view, self.surf_w as f32, self.surf_h as f32);
-            if !matches!(p, P::Shape | P::Glare) {
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, self.cur_tex);
-                glUniform1i(pr.u_tex, 0);
-            }
-            glBindBuffer(GL_ARRAY_BUFFER, self.vbo);
-            let stride = std::mem::size_of::<Vtx>() as c_int;
-            glBufferData(GL_ARRAY_BUFFER, stride as isize * self.vtx.len() as isize, self.vtx.as_ptr() as *const c_void, GL_STREAM_DRAW);
-            let attr = |loc: GLint, n: GLint, ty: GLenum, norm: bool, off: usize| {
-                if loc >= 0 {
-                    glEnableVertexAttribArray(loc as GLuint);
-                    glVertexAttribPointer(loc as GLuint, n, ty, norm as u8, stride, off as *const c_void);
+            if self.bound_prog != pr.prog {
+                glUseProgram(pr.prog);
+                glUniform1f(pr.u_scale, self.scale);
+                glUniform2f(pr.u_view, self.surf_w as f32, self.surf_h as f32);
+                if !matches!(p, P::Shape | P::Glare) {
+                    glUniform1i(pr.u_tex, 0);
                 }
-            };
-            attr(pr.a_pos, 2, GL_FLOAT, false, 0);
-            attr(pr.a_uv, 2, GL_FLOAT, false, 8);
-            attr(pr.a_col, 4, GL_UNSIGNED_BYTE, true, 16);
-            attr(pr.a_rect, 4, GL_FLOAT, false, 20);
-            attr(pr.a_par, 4, GL_FLOAT, false, 36);
-            glDrawArrays(GL_TRIANGLES, 0, self.vtx.len() as c_int);
+                glBindBuffer(GL_ARRAY_BUFFER, self.vbo);
+                let attr = |loc: GLint, cnt: GLint, ty: GLenum, norm: bool, off: usize| {
+                    if loc >= 0 {
+                        glEnableVertexAttribArray(loc as GLuint);
+                        glVertexAttribPointer(loc as GLuint, cnt, ty, norm as u8, stride as c_int, off as *const c_void);
+                    }
+                };
+                attr(pr.a_pos, 2, GL_FLOAT, false, 0);
+                attr(pr.a_uv, 2, GL_FLOAT, false, 8);
+                attr(pr.a_col, 4, GL_UNSIGNED_BYTE, true, 16);
+                attr(pr.a_rect, 4, GL_FLOAT, false, 20);
+                attr(pr.a_par, 4, GL_FLOAT, false, 36);
+                self.bound_prog = pr.prog;
+            }
+            if !matches!(p, P::Shape | P::Glare) {
+                glBindTexture(GL_TEXTURE_2D, self.cur_tex);
+            }
+            if self.vbo_off + n > VBO_CAP {
+                glBufferData(GL_ARRAY_BUFFER, (VBO_CAP * stride) as isize, std::ptr::null(), GL_STREAM_DRAW);
+                self.vbo_off = 0;
+            }
+            glBufferSubData(GL_ARRAY_BUFFER, (self.vbo_off * stride) as isize, (n * stride) as isize, self.vtx.as_ptr() as *const c_void);
+            glDrawArrays(GL_TRIANGLES, self.vbo_off as c_int, n as c_int);
+            self.vbo_off += n;
         }
         self.draw_calls += 1;
         self.vtx.clear();
@@ -825,5 +858,20 @@ impl Texture {
 impl Drop for Texture {
     fn drop(&mut self) {
         unsafe { glDeleteTextures(1, &self.id) };
+    }
+}
+
+impl Drop for Gfx {
+    fn drop(&mut self) {
+        unsafe {
+            if self.vbo != 0 {
+                glDeleteBuffers(1, &self.vbo);
+            }
+            for pr in self.progs {
+                if pr.prog != 0 {
+                    glDeleteProgram(pr.prog);
+                }
+            }
+        }
     }
 }

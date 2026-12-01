@@ -5,6 +5,12 @@ use super::*;
 impl App {
     pub(super) fn signed_in(&mut self, token: String, login: String, catalog: &Catalog) {
         let _ = favcore::atomic_write_json(&self.data_dir, "token.json", &serde_json::json!({ "token": token, "login": login }));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(self.data_dir.join("token.json"), std::fs::Permissions::from_mode(0o600));
+        }
+        self.auth_token = Some(token.clone());
         self.proxy_auth = Some(Some(token.clone()));
         catalog.ask(Ask::SetToken(Some(token)));
         self.account = Some(login);
@@ -18,6 +24,7 @@ impl App {
         let _ = std::fs::remove_file(self.data_dir.join("token.json"));
         catalog.ask(Ask::SetToken(None));
         self.proxy_auth = Some(None);
+        self.auth_token = None;
         self.account = None;
         self.fol_loaded = false;
         self.following = Rows::default();

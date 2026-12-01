@@ -350,7 +350,7 @@ impl Catalog {
         let (main_tx, rx) = channel::<Msg>();
         let ahead = Arc::new(AtomicU64::new(0));
         let newest = ahead.clone();
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("ot-catalog".into())
             .spawn(move || {
                 let mut tw = Twitch::new(Default::default(), None);
@@ -388,6 +388,7 @@ impl Catalog {
                     let r = match ask {
                         Ask::SetToken(t) => {
                             tw.auth = t;
+                            kept.clear();
                             continue;
                         }
                         // (an ask ahead inside one: never sent)
@@ -555,8 +556,9 @@ impl Catalog {
                         }
                     }
                 }
-            })
-            .unwrap();
+            }) {
+            crate::log(&format!("catalog: spawn failed: {e}"));
+        }
         Catalog { tx, rx, ahead }
     }
 

@@ -260,11 +260,11 @@ impl Player {
 
     fn unload(&mut self) {
         self.next_seq();
-        if let Some(tok) = self.sub_tok.take() {
-            self.luna.cancel(tok);
-        }
         if let Some(mid) = self.media_id.take() {
             let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
+        }
+        if let Some(tok) = self.sub_tok.take() {
+            self.luna.cancel(tok);
         }
     }
 
@@ -329,7 +329,7 @@ impl Player {
                             let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
                         }
                         None => {
-                            log(&format!("player: load refused: {payload}"));
+                            log(&format!("player: load refused: {}", sanitize_luna_log(&payload)));
                             if seq == self.load_seq && self.phase == Phase::Loading {
                                 self.error = "This video could not be played.".into();
                                 self.phase = Phase::Failed;
@@ -363,7 +363,7 @@ impl Player {
                         self.buffering += 1;
                     }
                     if v.get("error").is_some() {
-                        log(&format!("player: event {payload}"));
+                        log(&format!("player: event {}", sanitize_luna_log(&payload)));
                     }
                     if self.vod.is_some() {
                         self.vod_event(&payload);
@@ -371,8 +371,8 @@ impl Player {
                 }
                 TAG_SAVER => self.saver_asked(&payload),
                 _ => {
-                    if payload.contains("\"returnValue\":false") {
-                        log(&format!("player: call failed: {payload}"));
+                    if payload.contains("\"returnValue\":false") && !payload.contains("\"No Error\"") {
+                        log(&format!("player: call failed: {}", sanitize_luna_log(&payload)));
                     }
                 }
             }
@@ -417,10 +417,26 @@ impl Player {
             self.phase = Phase::Ended;
         }
         if p.contains("errorText") && !p.contains("\"No Error\"") && self.phase == Phase::Loading {
-            log(&format!("player: video error: {}", p.chars().take(300).collect::<String>()));
+            log(&format!("player: video error: {}", sanitize_luna_log(p).chars().take(300).collect::<String>()));
             self.error = "This video could not be played.".into();
             self.unload();
             self.phase = Phase::Failed;
         }
     }
+}
+
+/// Strips query strings from any HTTP(S) URLs embedded in Luna payloads before logging.
+fn sanitize_luna_log(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("http://").or_else(|| rest.find("https://")) {
+        out.push_str(&rest[..i]);
+        let url_part = &rest[i..];
+        let end = url_part.find(|c: char| c.is_whitespace() || matches!(c, '"' | '}' | '\\')).unwrap_or(url_part.len());
+        let url = &url_part[..end];
+        out.push_str(ot_core::http::strip_query(url));
+        rest = &url_part[end..];
+    }
+    out.push_str(rest);
+    out
 }

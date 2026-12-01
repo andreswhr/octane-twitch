@@ -593,14 +593,17 @@ pub struct App {
     retry_ms: u64,
     /// The account changed (signed in / out): main hands it to the proxy.
     pub proxy_auth: Option<Option<String>>,
+    auth_token: Option<String>,
     qmenu: Option<usize>,
     qpick: Option<u32>,
     pub quit: bool,
 }
 
 impl App {
-    pub fn new(catalog: &Catalog, data_dir: &std::path::Path, account: Option<String>) -> App {
+    pub fn new(catalog: &Catalog, data_dir: &std::path::Path, account: Option<String>, auth_token: Option<String>) -> App {
         catalog.ask(Ask::Home);
+        let prefs = Prefs::load(data_dir);
+        let chat_on = prefs.chat_shown;
         let recent = std::fs::read_to_string(data_dir.join("recent.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         App {
             logo: None,
@@ -716,7 +719,7 @@ impl App {
             say: None,
             hits: std::cell::RefCell::new(Vec::new()),
             pointer_on: false,
-            prefs: Prefs::load(data_dir),
+            prefs,
             set_focus: 0,
             watch: None,
             started: false,
@@ -729,9 +732,10 @@ impl App {
             retry_due: None,
             retry_ms: pager::RETRY_FIRST_MS,
             proxy_auth: None,
+            auth_token,
             qmenu: None,
             qpick: None,
-            chat_on: Prefs::load(data_dir).chat_shown,
+            chat_on,
             quit: false,
         }
     }
@@ -779,24 +783,25 @@ impl App {
     }
 
     pub fn on_msg(&mut self, m: Msg) {
-        if matches!(m, Msg::Home(..) | Msg::Browse(..) | Msg::Following(..) | Msg::Category(..) | Msg::Channel(..) | Msg::ChannelRows(..) | Msg::Search(..)) {
-            self.list_answered();
-        }
         match m {
             Msg::Home(rows) => {
+                self.list_answered();
                 self.home.set(rows);
                 self.loading = false;
                 self.error = None;
             }
             Msg::Browse(cards) => {
+                self.list_answered();
                 self.browse = cards;
                 self.loading = false;
             }
             Msg::Category(name, cards) if name == self.cat_name => {
+                self.list_answered();
                 self.cat_cards = cards;
                 self.loading = false;
             }
             Msg::Search(term, rows) if term == self.results_for => {
+                self.list_answered();
                 self.results = Rows::default();
                 self.results.set(rows);
                 self.searching = false;
@@ -805,13 +810,18 @@ impl App {
                 self.suggestions = s;
                 self.list_focus = self.list_focus.min(self.list_items().len().saturating_sub(1));
             }
-            Msg::Channel(info) if info.login.eq_ignore_ascii_case(&self.ch_login) => self.channel = Some(info),
+            Msg::Channel(info) if info.login.eq_ignore_ascii_case(&self.ch_login) => {
+                self.list_answered();
+                self.channel = Some(info);
+            }
             Msg::ChannelRows(login, rows, latest) if login.eq_ignore_ascii_case(&self.ch_login) => {
+                self.list_answered();
                 self.ch_rows = Rows::default();
                 self.ch_rows.set(rows);
                 self.ch_latest = latest;
             }
             Msg::Following(rows) => {
+                self.list_answered();
                 self.following = Rows::default();
                 self.following.set(rows);
                 self.fol_loaded = true;
@@ -1059,7 +1069,8 @@ impl App {
             self.set_focus = 0;
             return;
         }
-        match menu[i] {
+        let Some(&item) = menu.get(i) else { return };
+        match item {
             "Favorites" => {
                 self.screen = Screen::Favorites;
                 self.ask_favorites(catalog);
@@ -1227,7 +1238,11 @@ impl App {
             Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted | Hit::Hold(_) => {}
         }
         if click {
+            let prev = self.screen;
             self.key(if h == Hit::Back { Key::Back } else { Key::Ok }, player, catalog);
+            if self.screen != prev {
+                self.hits.borrow_mut().clear();
+            }
             self.pointer_on = true;
         }
     }
@@ -1238,6 +1253,14 @@ impl App {
     }
 
     pub fn key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
+        let prev_screen = self.screen;
+        self.key_inner(k, player, catalog);
+        if self.screen != prev_screen {
+            self.hits.borrow_mut().clear();
+        }
+    }
+
+    fn key_inner(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
             self.pointer_on = false;
         }

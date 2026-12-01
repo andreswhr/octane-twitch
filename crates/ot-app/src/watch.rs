@@ -50,15 +50,30 @@ impl Watch {
         let claim_on = Arc::new(AtomicBool::new(claim));
         let (tx, rx) = channel();
         let (st, pl, cl, ch) = (stop.clone(), playing.clone(), claim_on.clone(), login.to_string());
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("ot-watch".into())
             .spawn(move || {
                 let mut tw = Twitch::new(Default::default(), None);
                 tw.auth = Some(token);
-                let me = tw.gql("query { currentUser { id login } }", serde_json::json!({}), false).ok();
-                let (user_id, user_login) = match &me {
-                    Some(d) => (d["currentUser"]["id"].as_str().unwrap_or_default().to_string(), d["currentUser"]["login"].as_str().unwrap_or_default().to_string()),
-                    None => return,
+                let mut delay_s = 5u64;
+                let (user_id, user_login) = loop {
+                    if st.load(Relaxed) {
+                        return;
+                    }
+                    if let Ok(d) = tw.gql("query { currentUser { id login } }", serde_json::json!({}), false) {
+                        break (
+                            d["currentUser"]["id"].as_str().unwrap_or_default().to_string(),
+                            d["currentUser"]["login"].as_str().unwrap_or_default().to_string(),
+                        );
+                    }
+                    let until = Instant::now() + Duration::from_secs(delay_s);
+                    while Instant::now() < until {
+                        if st.load(Relaxed) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    delay_s = (delay_s * 2).min(30);
                 };
                 let s = tw.gql("query($l: String) { user(login: $l) { id stream { id game { name } } } }", serde_json::json!({ "l": ch }), true).ok();
                 let channel_id = s.as_ref().and_then(|d| d["user"]["id"].as_str()).unwrap_or_default().to_string();
@@ -99,8 +114,9 @@ impl Watch {
                         let _ = tx.send(Up::Balance(p.balance));
                     }
                 }
-            })
-            .unwrap();
+            }) {
+            crate::log(&format!("watch: spawn failed: {e}"));
+        }
         Watch { stop, playing, claim: claim_on, rx, channel: login.to_string(), balance: None }
     }
 

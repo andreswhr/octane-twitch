@@ -103,13 +103,7 @@ impl App {
     /// Watch time and points for the live stream playing, and the chat beside the player: live, or a past
     /// broadcast's replayed with it.
     fn tick_chat_watch(&mut self, player: &Player) {
-        let token_path = self.data_dir.join("token.json");
-        let account = || {
-            std::fs::read_to_string(&token_path)
-                .ok()
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-                .and_then(|v| Some((v["login"].as_str()?.to_string(), v["token"].as_str()?.to_string())))
-        };
+        let account = self.account.clone().zip(self.auth_token.clone());
         // (the player's own pages over it keep its chat and watch time: options, a QR page, Not interested, the chat's
         // settings opened from it)
         let in_player = self.screen == Screen::Player
@@ -119,7 +113,7 @@ impl App {
         match live_login.clone().zip(self.account.as_ref()) {
             Some((login, _)) => {
                 if self.watch.as_ref().is_none_or(|w| w.channel != login) {
-                    self.watch = account().map(|(_, token)| Watch::start(&login, token, self.prefs.claim_points_bonus));
+                    self.watch = account.as_ref().map(|(_, token)| Watch::start(&login, token.clone(), self.prefs.claim_points_bonus));
                 }
                 if let Some(w) = self.watch.as_mut() {
                     w.playing.store(player.phase == Phase::Playing, std::sync::atomic::Ordering::Relaxed);
@@ -147,7 +141,7 @@ impl App {
         match live_login.filter(|_| self.chat_on) {
             Some(login) => {
                 if self.chat.as_ref().is_none_or(|c| c.channel != login) {
-                    self.chat = Some(ChatPanel::start(&login, account(), self.prefs.extra_notices));
+                    self.chat = Some(ChatPanel::start(&login, account, self.prefs.extra_notices));
                 }
                 if let Some(c) = self.chat.as_mut() {
                     c.tick();

@@ -447,23 +447,24 @@ impl App {
             (Some(i), Key::Down) if i + 1 < rows.len() => self.opt_focus = Some(i + 1),
             (None, Key::Down) => self.opt_focus = Some(0),
             (None, Key::Ok) | (_, Key::Back) => self.back_to_player(player),
-            (Some(i), Key::Ok) => match rows[i] {
-                Opt::ChatSettings => {
+            (Some(i), Key::Ok) => match rows.get(i).copied() {
+                None => {}
+                Some(Opt::ChatSettings) => {
                     // bolli: back to the player, the chat's settings over it.
                     self.back_to_player(player);
                     self.chatset_back = Screen::Player;
                     self.chatset = Some(crate::chatset::ChatSettings::open());
                     self.screen = Screen::ChatSettings;
                 }
-                Opt::ReportVideo => {
+                Some(Opt::ReportVideo) => {
                     let id = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
                     self.open_qr("Report Video?", "Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser", &format!("https://www.twitch.tv/videos/{id}"));
                 }
-                Opt::ReportChannel => {
+                Some(Opt::ReportChannel) => {
                     let login = self.play_login();
                     self.open_qr("Report Channel?", "Scan the QR code to open the reporting flow on your mobile device", &format!("https://www.twitch.tv/{login}/report"));
                 }
-                Opt::NotInterested => {
+                Some(Opt::NotInterested) => {
                     if self.account.is_none() {
                         // bolli askNotInterested: a guest signs in first.
                         self.keep_position(player);
