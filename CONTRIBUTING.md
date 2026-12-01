@@ -17,10 +17,41 @@ replies. The most useful things you can send, from easiest to hardest:
 - the Octane version (shown at the bottom of Settings),
 - whether the TV is rooted (Homebrew Channel) or in Developer Mode,
 - what you did, what you expected and what happened instead,
-- if you can reach the TV over SSH, the end of `/tmp/octane-twitch/app.log`. It never contains your sign-in token,
-  but it does contain the channels you opened and your Twitch login: remove them if you prefer.
+- if you can reach the TV over SSH, logs or proxy status (see [Collecting logs](#collecting-logs) below).
 
 Before opening one, have a quick look at the [open issues](../../issues) in case it is already reported.
+
+### Collecting logs
+
+Tokens and signed stream URLs are never logged, though channel names and your Twitch login may appear (remove them if you prefer).
+
+**Rooted TV (Homebrew Channel / root SSH):**
+
+```sh
+tail -n 120 /tmp/octane-twitch/app.log
+cat /tmp/octane-twitch/status.json
+curl -s http://127.0.0.1:8089/status
+```
+
+**Developer Mode (unrooted TV, `prisoner` SSH or `ares-shell`):**
+
+webOS runs Developer Mode apps inside a jail with a private `/tmp`, so `/tmp/octane-twitch/` is not visible from the shell. Loopback (`127.0.0.1`) is shared, so you can query the local proxy directly:
+
+- With the **normal `.ipk`**, during a live playback issue, grab 2–3 samples ~15–20 seconds apart plus the current playlist:
+
+  ```sh
+  curl -s http://127.0.0.1:8089/status
+  curl -s http://127.0.0.1:8089/live.m3u8
+  ```
+
+- With the **`-debug.ipk`** (attached to each GitHub Release alongside the normal `.ipk`; it uses the same app ID so installing it over the normal build keeps your sign-in and settings, and shows `(debug)` in Settings › Version), you can also fetch the scrubbed app log and `com.webos.media` player events:
+
+  ```sh
+  curl -s http://127.0.0.1:8089/debug/status
+  curl -s http://127.0.0.1:8089/debug/log
+  ```
+
+  Reinstall the normal `.ipk` when you are done troubleshooting.
 
 ## Proposing a feature
 

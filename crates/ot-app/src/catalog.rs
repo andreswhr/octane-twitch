@@ -51,6 +51,8 @@ pub struct Row {
 }
 
 pub enum Msg {
+    /// The newest release, or why it could not be had.
+    Update(Result<ot_core::update::Release, String>),
     Home(Vec<Row>),
     Browse(Vec<Card>),
     Search(String, Vec<Row>),
@@ -214,6 +216,8 @@ pub enum Ask {
     Note(String, Option<String>),
     /// The account changed (signed in / out): later asks use it.
     SetToken(Option<String>),
+    /// The newest release's manifest (its address), for Settings › Updates.
+    Update(String),
 }
 
 pub fn stream_card(s: &LiveStream) -> Card {
@@ -356,6 +360,7 @@ impl Catalog {
                 let mut tw = Twitch::new(Default::default(), None);
                 tw.auth = token;
                 let mut kept: std::collections::HashMap<String, (Instant, Vec<Msg>)> = Default::default();
+                let releases = ot_core::http::agent(concat!("octane-twitch/", env!("CARGO_PKG_VERSION")));
                 for ask in ask_rx {
                     // Asked ahead: answered into a list kept for the ask itself. The ask: answered from that list.
                     let (ask, sink) = match ask {
@@ -389,6 +394,15 @@ impl Catalog {
                         Ask::SetToken(t) => {
                             tw.auth = t;
                             kept.clear();
+                            continue;
+                        }
+                        // (on a thread of its own: GitHub's answer must not hold Twitch's asks back)
+                        Ask::Update(url) => {
+                            let (agent, tx) = (releases.clone(), msg_tx.clone());
+                            let _ = std::thread::Builder::new().name("ot-update".into()).spawn(move || {
+                                let r = ot_core::update::fetch_latest(&agent, &url, "io.github.andreswhr.octane.twitch", cfg!(feature = "test-hooks"));
+                                let _ = tx.send(Msg::Update(r.map_err(|e| format!("{e:#}"))));
+                            });
                             continue;
                         }
                         // (an ask ahead inside one: never sent)

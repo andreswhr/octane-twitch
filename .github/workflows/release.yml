@@ -25,9 +25,12 @@ jobs:
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml version $ver"; exit 1; }
+          # appinfo.json is checked against Cargo.toml by tools/mkipk.py; the release notes come from CHANGELOG.md.
+          grep -qF "## [$ver]" CHANGELOG.md || { echo "CHANGELOG.md has no ## [$ver] section"; exit 1; }
+          grep -qF "\"$ver\"" .github/ISSUE_TEMPLATE/bug_report.yml || { echo "bug_report.yml still names another version"; exit 1; }
       - name: Build the ipk
         shell: bash
-        run: sh tools/build-tv.sh
+        run: OT_DEBUG_IPK=1 sh tools/build-tv.sh
       - name: Publish the release
         shell: bash
         env:

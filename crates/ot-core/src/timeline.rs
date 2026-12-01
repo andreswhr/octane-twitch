@@ -50,6 +50,7 @@ pub struct Timeline {
     segs: Vec<OutSeg>,
     first_seq: u64,
     disc_seq: u64,
+    target_duration: u64,
     last: Option<(Source, Option<String>)>,
     in_break: bool,
     /// When the last segment appended began (its program date, ms; 0: unknown).
@@ -65,7 +66,7 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn new(window: usize) -> Timeline {
-        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, last: None, in_break: false, last_at: 0, last_main_at: 0, last_backup_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
+        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, target_duration: 3, last: None, in_break: false, last_at: 0, last_main_at: 0, last_backup_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
     }
 
     pub fn in_break(&self) -> bool {
@@ -112,6 +113,7 @@ impl Timeline {
             None => false,
             Some((ls, lm)) => *ls != src || *lm != s.map || s.discontinuity || pending,
         };
+        self.target_duration = self.target_duration.max(s.duration.ceil() as u64);
         self.segs.push(OutSeg { uri: s.uri.clone(), duration: s.duration, map: s.map.clone(), discontinuity: disc, source: src });
         self.last = Some((src, s.map.clone()));
         match src {
@@ -158,15 +160,15 @@ impl Timeline {
     }
 
     pub fn render(&self) -> String {
-        let target = self.segs.iter().map(|s| s.duration.ceil() as u64).max().unwrap_or(2).max(2);
         let mut out = format!(
-            "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:{}\n#EXT-X-DISCONTINUITY-SEQUENCE:{}\n",
-            self.first_seq, self.disc_seq
+            "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:{}\n#EXT-X-DISCONTINUITY-SEQUENCE:{}\n",
+            self.target_duration, self.first_seq, self.disc_seq
         );
         let mut cur_map: Option<&String> = None;
         for (i, s) in self.segs.iter().enumerate() {
             if s.discontinuity && i > 0 {
                 out.push_str("#EXT-X-DISCONTINUITY\n");
+                cur_map = None;
             }
             if let Some(m) = &s.map {
                 if cur_map != Some(m) || (s.discontinuity && i > 0) {
@@ -332,5 +334,35 @@ mod tests {
         t.push(&[seg(0, "Amazon|1", "ad")], &[ts(10, false)], "live");
         t.push(&[seg(1, "Amazon|1", "ad")], &[ts(500, true)], "live");
         assert_eq!(t.sketch(), "b|b");
+    }
+
+    #[test]
+    fn target_duration_is_monotonic_and_does_not_oscillate() {
+        let mut t = Timeline::new(3);
+        let seg_d = |seq: u64, duration: f64| Segment { duration, ..seg(seq, "live", "m") };
+        t.push(&[seg_d(1, 2.000), seg_d(2, 2.002)], &[], "live");
+        assert!(t.render().contains("#EXT-X-TARGETDURATION:3\n"));
+        t.push(&[seg_d(3, 2.000), seg_d(4, 2.000)], &[], "live");
+        assert!(t.render().contains("#EXT-X-TARGETDURATION:3\n"));
+        t.push(&[seg_d(5, 6.0)], &[], "live");
+        assert!(t.render().contains("#EXT-X-TARGETDURATION:6\n"));
+        // Even after the 6.0 s segment slides out of the 3-segment window, TARGETDURATION stays 6.
+        t.push(&[seg_d(6, 2.000), seg_d(7, 2.000), seg_d(8, 2.000)], &[], "live");
+        assert!(t.render().contains("#EXT-X-TARGETDURATION:6\n"));
+    }
+
+    #[test]
+    fn map_resets_across_discontinuity_without_map() {
+        let ts = |seq: u64| Segment {
+            seq, duration: 2.0, title: "live".into(), uri: format!("https://c/{seq}.ts"),
+            map: None, program_date_time: None, discontinuity: false,
+        };
+        let mut t = Timeline::new(6);
+        t.push(&[seg(1, "live", "m")], &[], "live");
+        t.push(&[seg(2, "Amazon|1", "ad")], &[ts(10)], "live");
+        t.push(&[seg(3, "live", "m")], &[], "live");
+        let r = t.render();
+        assert_eq!(r.matches("#EXT-X-DISCONTINUITY\n").count(), 2);
+        assert_eq!(r.matches("#EXT-X-MAP:URI=\"https://c/m/init.mp4\"").count(), 2);
     }
 }

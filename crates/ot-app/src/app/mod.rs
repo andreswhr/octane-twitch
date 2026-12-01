@@ -41,6 +41,7 @@ mod search;
 mod stall;
 mod settings;
 mod tick;
+mod update;
 
 
 /// bolli follow.ts
@@ -104,7 +105,10 @@ pub enum Key {
     Right,
     Ok,
     Back,
+    /// Media keys (bolli player.ts mediaKey): Play resumes, Pause pauses, PlayPause toggles.
     Play,
+    Pause,
+    PlayPause,
     Rewind,
     FastForward,
 }
@@ -133,6 +137,8 @@ enum Screen {
     Options,
     Qr,
     NotInterested,
+    /// What's new in this version (app/update.rs), once after an update.
+    News,
 }
 
 /// Settings' rows (bolli account/settings.ts, the ones this app has: docs/SETTINGS.md).
@@ -154,9 +160,10 @@ enum Set {
     FavPreviews,
     Notices,
     Points,
+    Updates,
     Version,
 }
-const SETTINGS: [Set; 17] = [
+const SETTINGS: [Set; 18] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
@@ -173,6 +180,7 @@ const SETTINGS: [Set; 17] = [
     Set::FavPreviews,
     Set::Notices,
     Set::Points,
+    Set::Updates,
     Set::Version,
 ];
 /// A grid of `n` cards, `per` to a row: where an arrow moves the focus `f`, or None when it cannot move (Up on the
@@ -223,6 +231,8 @@ enum Act {
     /// Settings' Clear Watch History, and its No (back to Settings).
     ClearHistory,
     ToSettings,
+    /// Settings › Updates' confirm box: install the newer version.
+    Update,
 }
 
 /// Twitch's content gate for what is playing (bolli player.ts `gated`, `gateKnown`).
@@ -600,6 +610,7 @@ pub struct App {
     qmenu: Option<usize>,
     qpick: Option<u32>,
     pub quit: bool,
+    upd: update::Upd,
 }
 
 impl App {
@@ -740,6 +751,7 @@ impl App {
             qpick: None,
             chat_on,
             quit: false,
+            upd: Default::default(),
         }
     }
 
@@ -781,6 +793,7 @@ impl App {
             Screen::Options => "options",
             Screen::Qr => "qr",
             Screen::NotInterested => "notinterested",
+            Screen::News => "news",
             Screen::SignIn => "signin",
             Screen::Profile => "profile",
         }
@@ -788,6 +801,7 @@ impl App {
 
     pub fn on_msg(&mut self, m: Msg) {
         match m {
+            Msg::Update(r) => self.on_update(r),
             Msg::Home(rows) => {
                 self.list_answered();
                 self.home.set(rows);
@@ -1033,6 +1047,7 @@ impl App {
                 self.screen = Screen::Settings;
             }
             Act::ToSettings => self.screen = Screen::Settings,
+            Act::Update => self.install_update(player),
             Act::Pass => {
                 if let Gating::Shown(login) = std::mem::take(&mut self.gating) {
                     self.gate_ok.insert(login.to_lowercase());
@@ -1274,7 +1289,7 @@ impl App {
             Key::Right | Key::FastForward => OrbPush::Right,
             Key::Up => OrbPush::Up,
             Key::Down => OrbPush::Down,
-            Key::Ok | Key::Play => OrbPush::Ok,
+            Key::Ok | Key::Play | Key::Pause | Key::PlayPause => OrbPush::Ok,
             Key::Back => OrbPush::Back,
         };
         self.orbs.push(orb_k, 0.55);
@@ -1357,6 +1372,13 @@ impl App {
                 Key::Ok | Key::Back => self.screen = Screen::Options,
                 _ => {}
             },
+            // (an update installing: the installer closes the app; Back leaves it to the Homebrew Channel)
+            Screen::Ended if self.upd.installing => {
+                if k == Key::Back {
+                    self.leave_install();
+                }
+            }
+            Screen::News => self.news_key(k),
             Screen::Ended => {
                 let n = self.prompt.buttons.len();
                 match k {
@@ -1445,7 +1467,7 @@ impl App {
                     Key::Up => self.set_focus -= 1,
                     Key::Down => self.set_focus = (self.set_focus + 1).min(n - 1),
                     Key::Back => self.go(0, catalog),
-                    Key::Left | Key::Right | Key::Ok => self.setting(SETTINGS[self.set_focus], k),
+                    Key::Left | Key::Right | Key::Ok => self.setting(SETTINGS[self.set_focus], k, catalog),
                     _ => {}
                 }
             }
@@ -1552,6 +1574,7 @@ impl App {
             Screen::Options => self.draw_options(g, t),
             Screen::Qr => self.draw_qr_page(g, t),
             Screen::NotInterested => self.draw_not_interested(g, t),
+            Screen::News => self.draw_news(g, t),
             Screen::History => self.draw_history(g, t, img),
             Screen::Settings => self.draw_settings(g, t),
             Screen::ChatSettings => {

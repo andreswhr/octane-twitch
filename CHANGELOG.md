@@ -4,6 +4,34 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.3.0]
+
+- Settings › Updates: looks for a newer release and, on a TV with the Homebrew Channel, installs it after asking
+  (it downloads from GitHub and checks the file's SHA-256). The app looks once a day at start.
+- What's new: after an update, the first start shows that version's changes once; Settings › Version shows them
+  again.
+- Remote media keys: Play resumes, Pause pauses, the single play/pause key toggles; Fast forward and Rewind seek in
+  a video, and Rewind on a live stream goes back into its recording.
+- Ad breaks: a break that starts in the middle of a refresh is caught, the ad-free copy keeps playing when the main
+  stream has a short network error, and the app no longer cycles through the ad-free copies when all of them carry
+  ads.
+- Live playback automatically recovers if the TV's player stalls silently, hits an error, or drops its pipeline, and
+  uses a constant HLS target duration plus extra ad-free backup ways.
+- Each GitHub Release now also attaches a `-debug.ipk` build for troubleshooting (same app ID; exposes scrubbed logs
+  and `com.webos.media` player events on `127.0.0.1:8089/debug/log` and `/debug/status`, accessible from Developer Mode).
+- Playback is steadier when switching channels, qualities or tiles quickly: an older video's events no longer act on
+  the new one, and the TV's decoders are always freed.
+- Back to live after rewinding no longer leaves playback paused; Watch Live from a channel page rewinds that
+  channel's own recording.
+- The 1440p quality no longer returns in the middle of an ad break longer than a minute.
+- Chat: connections time out instead of hanging on a stalled network, and a broken emote no longer makes the chat
+  lay itself out again every frame.
+- Sign-in links and stream addresses no longer appear in the app's log or error messages.
+- Long sessions: bounded caches for pictures, avatars and texts, a log that rotates at 2 MiB, and fewer
+  allocations while drawing.
+- A settings file with one unknown value keeps the rest of the settings.
+- Tested on webOS 10.3 only.
+
 ## [0.2.1]
 
 - Fix: during a skipped ad break, the picture could freeze (with the Ad-free badge on) while chat kept going.

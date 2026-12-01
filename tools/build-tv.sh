@@ -18,3 +18,14 @@ mkdir -p out
 python -m ziglang objcopy --strip-all "$B/octane-twitch" out/octane-twitch-arm
 python -m ziglang objcopy --strip-all "$B/otctl" out/otctl-arm
 python tools/mkipk.py out/octane-twitch-arm out/ipk
+
+if [ "${OT_DEBUG_IPK:-0}" = "1" ] && [ -z "$OT_FEATURES" ]; then
+    cargo build -q --release -p ot-app --features ot-app/debug-log --target armv7-unknown-linux-gnueabi 2>&1 | grep -v -E "soft-float|neon|not stably supported|previously accepted|issue #162235|^\s*\|?\s*$|= note" || true
+    cargo build -q --release -p ot-app --features ot-app/debug-log --target armv7-unknown-linux-gnueabi 2>/dev/null
+    python -m ziglang objcopy --strip-debug "$B/octane-twitch" out/octane-twitch-debug-arm
+    size_bytes=$(wc -c < out/octane-twitch-debug-arm)
+    if [ "$size_bytes" -gt 6291456 ]; then
+        python -m ziglang objcopy --strip-all "$B/octane-twitch" out/octane-twitch-debug-arm
+    fi
+    python tools/mkipk.py --suffix debug --no-manifest out/octane-twitch-debug-arm out/ipk
+fi

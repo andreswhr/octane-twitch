@@ -29,6 +29,8 @@ pub mod server;
 pub mod screensaver;
 pub mod timeline;
 pub mod twitch;
+pub mod update;
 pub mod vod;
 pub mod vodchat;
 pub mod vodplay;
+pub mod watchdog;

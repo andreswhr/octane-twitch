@@ -23,10 +23,14 @@ impl Drop for ClientGuard {
 }
 
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
+pub type DebugFn = Arc<dyn Fn() -> String + Send + Sync>;
 
 pub struct State {
     pub session: Option<LiveSession>,
     pub playlist: String,
+    pub playlist_seq: u64,
+    pub last_publish: Option<Instant>,
+    pub last_status: Option<serde_json::Value>,
     pub requests: u64,
     pub started: Instant,
     /// Channel to switch to (taken by the refresher).
@@ -62,6 +66,8 @@ pub struct State {
     /// recording, which has none while it records), and whether the last one served still recorded.
     vod: String,
     pub vod_recording: bool,
+    debug_log: Option<DebugFn>,
+    debug_status: Option<DebugFn>,
 }
 
 #[derive(Clone)]
@@ -74,9 +80,13 @@ impl Proxy {
     /// Binds 127.0.0.1:`port` and starts the refresher and the server threads.
     pub fn start(tw: Twitch, port: u16, max_height: u32, log: Log) -> anyhow::Result<Proxy> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
+        let port = listener.local_addr()?.port();
         let state = Arc::new(Mutex::new(State {
             session: None,
             playlist: String::new(),
+            playlist_seq: 0,
+            last_publish: None,
+            last_status: None,
             requests: 0,
             started: Instant::now(),
             want: None,
@@ -98,6 +108,8 @@ impl Proxy {
             auth: None,
             vod: String::new(),
             vod_recording: false,
+            debug_log: None,
+            debug_status: None,
         }));
         let agent = crate::http::agent(&tw.cfg.user_agent);
         let st = state.clone();
@@ -133,6 +145,9 @@ impl Proxy {
         let mut g = self.state.lock().unwrap();
         g.want = Some(login.to_string());
         g.playlist.clear();
+        g.playlist_seq = 0;
+        g.last_publish = None;
+        g.last_status = None;
         g.offline = false;
         g.error = None;
         g.epoch += 1;
@@ -151,6 +166,9 @@ impl Proxy {
         g.session = None;
         g.epoch += 1;
         g.playlist.clear();
+        g.playlist_seq = 0;
+        g.last_publish = None;
+        g.last_status = None;
         g.offline = false;
         g.in_break = false;
         g.error = None;
@@ -196,6 +214,31 @@ impl Proxy {
     pub fn in_break(&self) -> bool {
         self.state.lock().unwrap().in_break
     }
+
+    pub fn playlist_seq(&self) -> u64 {
+        self.state.lock().unwrap().playlist_seq
+    }
+
+    pub fn set_debug(&self, log: DebugFn, status: DebugFn) {
+        let mut g = self.state.lock().unwrap();
+        g.debug_log = Some(log);
+        g.debug_status = Some(status);
+    }
+}
+
+fn status_json(g: &State, s: &LiveSession, refreshing: bool) -> serde_json::Value {
+    let x = s.timeline.stats;
+    serde_json::json!({
+        "login": s.login, "uptime_s": g.started.elapsed().as_secs(), "requests": g.requests,
+        "generation": g.generation, "in_break": s.timeline.in_break(), "sketch": s.timeline.sketch(),
+        "main": x.main, "backup": x.backup, "ads_dropped": x.ads_dropped, "starved": x.starved,
+        "breaks": x.breaks, "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(),
+        "backup_quality": s.backup_quality(), "backup_way": s.backup_way(),
+        "playlist_seq": g.playlist_seq,
+        "last_publish_age_s": g.last_publish.map(|t| t.elapsed().as_secs()),
+        "refreshing": refreshing,
+        "last_error": s.last_error, "error": g.error, "qualities": g.qualities.len(), "max_height": g.max_height,
+    })
 }
 
 fn is_offline(e: &anyhow::Error) -> bool {
@@ -227,6 +270,8 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                     if g.epoch == want_epoch && g.want.is_none() {
                         if !s.timeline.segments().is_empty() {
                             g.playlist = s.timeline.render();
+                            g.playlist_seq = s.timeline.stats.main + s.timeline.stats.backup;
+                            g.last_publish = Some(Instant::now());
                             g.generation += 1;
                         }
                         g.in_break = s.timeline.in_break();
@@ -235,6 +280,7 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                         g.quality = s.main.quality.clone();
                         g.inf = s.main.inf.clone();
                         g.high = s.main.playing_high;
+                        g.last_status = Some(status_json(&g, &s, false));
                         g.session = Some(s);
                         g.error = None;
                     }
@@ -296,12 +342,15 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                 if !s.timeline.segments().is_empty() {
                     let was_empty = g.playlist.is_empty();
                     g.playlist = s.timeline.render();
+                    g.playlist_seq = s.timeline.stats.main + s.timeline.stats.backup;
+                    g.last_publish = Some(Instant::now());
                     if was_empty {
                         g.generation += 1;
                     }
                 }
                 g.in_break = s.timeline.in_break();
                 g.breaks = s.timeline.stats.breaks;
+                g.last_status = Some(status_json(&g, &s, false));
                 g.session = Some(s);
             }
         }
@@ -330,11 +379,15 @@ fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16, agent: &ureq:
         let method = parts.next().unwrap_or("");
         let path = parts.next().unwrap_or("/").to_string();
         let mut headers_ok = false;
+        let mut close = false;
         for _ in 0..MAX_HEADERS {
             let mut h = String::new();
             if read_line_limited(&mut reader, &mut h, MAX_LINE_BYTES)? == 0 || h == "\r\n" || h == "\n" {
                 headers_ok = true;
                 break;
+            }
+            if h.to_ascii_lowercase().starts_with("connection:") && h.to_ascii_lowercase().contains("close") {
+                close = true;
             }
         }
         if !headers_ok {
@@ -378,32 +431,47 @@ fn serve(mut stream: TcpStream, st: &Arc<Mutex<State>>, port: u16, agent: &ureq:
         } else if path.starts_with("/status") {
             let g = st.lock().unwrap();
             let b = match &g.session {
-                Some(s) => {
-                    let x = s.timeline.stats;
-                    serde_json::json!({
-                        "login": s.login, "uptime_s": g.started.elapsed().as_secs(), "requests": g.requests,
-                        "generation": g.generation, "in_break": s.timeline.in_break(), "sketch": s.timeline.sketch(),
-                        "main": x.main, "backup": x.backup, "ads_dropped": x.ads_dropped, "starved": x.starved,
-                        "breaks": x.breaks, "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(), "backup_quality": s.backup_quality(),
-                        "last_error": s.last_error, "error": g.error, "qualities": g.qualities.len(), "max_height": g.max_height,
-                    })
-                }
-                None => serde_json::json!({ "session": null, "error": g.error }),
-            }
-            .to_string();
+                Some(s) => status_json(&g, s, false).to_string(),
+                None => match g.last_status.clone() {
+                    Some(mut v) => {
+                        v["refreshing"] = serde_json::json!(true);
+                        v["requests"] = serde_json::json!(g.requests);
+                        v["uptime_s"] = serde_json::json!(g.started.elapsed().as_secs());
+                        v["last_publish_age_s"] = serde_json::json!(g.last_publish.map(|t| t.elapsed().as_secs()));
+                        v.to_string()
+                    }
+                    None => serde_json::json!({ "session": null, "error": g.error }).to_string(),
+                },
+            };
             ("200 OK", "application/json", b)
+        } else if path.starts_with("/debug/log") {
+            let f = st.lock().unwrap().debug_log.clone();
+            match f {
+                Some(f) => ("200 OK", "text/plain; charset=utf-8", f()),
+                None => ("404 Not Found", "text/plain", "not found\n".into()),
+            }
+        } else if path.starts_with("/debug/status") {
+            let f = st.lock().unwrap().debug_status.clone();
+            match f {
+                Some(f) => ("200 OK", "application/json", f()),
+                None => ("404 Not Found", "text/plain", "not found\n".into()),
+            }
         } else {
             ("404 Not Found", "text/plain", "not found\n".into())
         };
+        let conn_hdr = if close { "close" } else { "keep-alive" };
         write!(
             stream,
-            "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n",
+            "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: {conn_hdr}\r\n\r\n",
             body.len()
         )?;
         if method != "HEAD" {
             stream.write_all(body.as_bytes())?;
         }
         stream.flush()?;
+        if close {
+            return Ok(());
+        }
     }
 }
 
@@ -448,8 +516,20 @@ impl Proxy {
 
 #[cfg(test)]
 mod tests {
-    use super::read_line_limited;
-    use std::io::BufReader;
+    use super::{read_line_limited, Proxy};
+    use std::io::{BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::sync::Arc;
+
+    fn http_get(port: u16, path: &str) -> (u16, String) {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        let code = resp.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).unwrap_or(0);
+        let body = resp.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+        (code, body)
+    }
 
     #[test]
     fn read_line_limited_rejects_oversized_line() {
@@ -461,5 +541,17 @@ mod tests {
         let long = vec![b'A'; 100];
         let mut bad = BufReader::new(&long[..]);
         assert!(read_line_limited(&mut bad, &mut buf, 64).is_err());
+    }
+
+    #[test]
+    fn debug_endpoints_are_404_until_wired() {
+        let tw = crate::twitch::Twitch::new(Default::default(), None);
+        let proxy = Proxy::start(tw, 0, 1080, Arc::new(|_| {})).unwrap();
+        assert_eq!(http_get(proxy.port, "/debug/log").0, 404);
+        assert_eq!(http_get(proxy.port, "/debug/status").0, 404);
+
+        proxy.set_debug(Arc::new(|| "line1\n".into()), Arc::new(|| r#"{"ok":true}"#.into()));
+        assert_eq!(http_get(proxy.port, "/debug/log"), (200, "line1\n".into()));
+        assert_eq!(http_get(proxy.port, "/debug/status"), (200, r#"{"ok":true}"#.into()));
     }
 }

@@ -37,12 +37,16 @@ impl Default for Config {
             platform: "lg_web_tv".into(),
             user_agent: "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0 Safari/537.36 WebAppManager".into(),
             main_player_type: "popout".into(),
-            // Measured 2026-11-27 (tools/ad_sweep.py): only these came without the preroll, at 360p.
+            // Measured 2026-11-27 (tools/ad_sweep.py): only these came without the preroll, at 360p,
+            // plus fallback ways from bolli-twitch for regions where those carry ads too.
             backup: vec![
                 Way { player_type: "picture-by-picture".into(), platform: "lg_web_tv".into() },
                 Way { player_type: "picture-by-picture".into(), platform: "android".into() },
                 Way { player_type: "autoplay".into(), platform: "android".into() },
                 Way { player_type: "picture-by-picture".into(), platform: "ios".into() },
+                Way { player_type: "autoplay".into(), platform: "lg_web_tv".into() },
+                Way { player_type: "embed".into(), platform: "web".into() },
+                Way { player_type: "frontpage".into(), platform: "lg_web_tv".into() },
             ],
             usher_params: vec![
                 p("player_backend", "hlsjs"),

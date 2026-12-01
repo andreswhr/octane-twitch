@@ -82,8 +82,10 @@ token is kept only on your TV.
 It was tested on a rooted TV with the Homebrew Channel. Developer Mode should work too, but it hasn't been verified.
 
 ### How do I update?
-Download the new `.ipk` from [Releases](../../releases) and install it over the old one. If you add this repository as
-a source in the Homebrew Channel, you can also update from there.
+On a TV with the Homebrew Channel, open **Settings › Updates**: it finds the newest release and, after asking,
+installs it (the app closes while it installs; open it again). Otherwise, download the new `.ipk` from
+[Releases](../../releases) and install it over the old one. If you add this repository as a source in the Homebrew
+Channel, you can also update from there.
 
 ## I want to see what it looks like!
 
@@ -178,9 +180,6 @@ Octane is free and always will be. If it saves you from a few ad breaks and you'
 ## License and credits
 
 Licensed under **GPL-3.0-only**; see [LICENSE](LICENSE).
-
-Additional Permission under GNU GPL version 3 section 7:
-If you modify this Program, or any covered work, by linking or combining it with `ring` (and its OpenSSL/SSLeay-derived cryptographic code), or a modified version of that library, containing parts covered by the terms of `ring`'s license, the licensors of this Program grant you additional permission to convey the resulting work.
 
 Credits and references:
 

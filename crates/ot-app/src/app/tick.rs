@@ -21,6 +21,7 @@ impl App {
         self.tick_signin(catalog);
         self.tick_refresh(catalog);
         self.tick_scroll(dt);
+        self.update_tick(player);
     }
 
     /// Accent, orbs, the chat settings' example and the backdrop's fade.
@@ -96,6 +97,10 @@ impl App {
                     StartPage::Search => self.go(self.menu_index("Search"), catalog),
                     _ => {}
                 }
+            }
+            // What's new after an update, over the start page (app/update.rs).
+            if let Some(notes) = self.upd.pending.take() {
+                self.open_news(notes);
             }
         }
     }

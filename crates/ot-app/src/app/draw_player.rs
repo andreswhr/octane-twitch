@@ -433,6 +433,7 @@ impl App {
             ly += 12.0;
         }
         let by = ly.max(520.0) + 40.0;
+        self.draw_update_bar(g, 860.0, by);
         let mut x = 860.0;
         for (i, (label, _)) in self.prompt.buttons.iter().enumerate() {
             let w = t.measure(label, 27, Weight::Bold) + 64.0;

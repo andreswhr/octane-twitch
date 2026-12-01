@@ -323,6 +323,14 @@ impl LiveSession {
         }
         &self.backups[self.backup_at % self.backups.len()].quality
     }
+
+    pub fn backup_way(&self) -> String {
+        if self.backups.is_empty() {
+            return String::new();
+        }
+        let w = &self.backups[self.backup_at % self.backups.len()].way;
+        format!("{}/{}", w.player_type, w.platform)
+    }
 }
 
 #[cfg(test)]
@@ -371,20 +379,19 @@ mod tests {
     fn backup_rotation_stops_after_trying_all_ways_with_ads() {
         let tw = crate::twitch::Twitch::new(Default::default(), None);
         let mut s = super::LiveSession::new(&tw, "ch", 1080);
-        assert_eq!(s.backups.len(), 4);
+        let n = s.backups.len();
+        assert_eq!(n, 7);
         assert_eq!(s.backup_at, 0);
 
+        for expected in 1..n {
+            s.on_backup_result(true, true, false);
+            assert_eq!(s.backup_at, expected);
+        }
+        // After trying all backup ways, stay on the last instead of wrapping back to 0.
         s.on_backup_result(true, true, false);
-        assert_eq!(s.backup_at, 1);
+        assert_eq!(s.backup_at, n - 1);
         s.on_backup_result(true, true, false);
-        assert_eq!(s.backup_at, 2);
-        s.on_backup_result(true, true, false);
-        assert_eq!(s.backup_at, 3);
-        // After trying all 4 backup ways, stay on 3 instead of wrapping back to 0.
-        s.on_backup_result(true, true, false);
-        assert_eq!(s.backup_at, 3);
-        s.on_backup_result(true, true, false);
-        assert_eq!(s.backup_at, 3);
+        assert_eq!(s.backup_at, n - 1);
 
         // Once the break ends, rotation budget resets.
         s.on_backup_result(false, false, true);

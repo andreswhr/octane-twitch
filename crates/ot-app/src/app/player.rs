@@ -14,8 +14,8 @@ impl App {
             return;
         }
         // Focus off the track (Go Back, the avatar, a button): the arrows move it, OK presses it.
-        // Media keys (Play, Rewind, FastForward) always act on playback.
-        let is_media = matches!(k, Key::Play | Key::Rewind | Key::FastForward);
+        // Media keys always act on playback.
+        let is_media = matches!(k, Key::Play | Key::Pause | Key::PlayPause | Key::Rewind | Key::FastForward);
         if shown && self.pl_focus != PlFocus::Knob && k != Key::Back && !is_media {
             self.pl_key(k, player, catalog);
             return;
@@ -35,7 +35,24 @@ impl App {
                 self.seek_at = Some(Instant::now());
                 self.show_overlay();
             }
+            // (bolli mediaKey: Play only resumes, Pause only pauses, the play/pause key toggles; a pending seek is
+            // committed by the keys that play, as OK commits it)
             Key::Play => {
+                if let Some(to) = self.seek.commit() {
+                    self.seek_to(to, player);
+                    self.seek_at = None;
+                } else if player.paused {
+                    player.resume();
+                }
+                self.show_overlay();
+            }
+            Key::Pause => {
+                if !player.paused {
+                    player.pause();
+                }
+                self.show_overlay();
+            }
+            Key::PlayPause => {
                 if let Some(to) = self.seek.commit() {
                     self.seek_to(to, player);
                     self.seek_at = None;
@@ -135,7 +152,7 @@ impl App {
                 self.show_overlay();
                 self.rewind(player, catalog);
             }
-            Key::Play | Key::FastForward => self.show_overlay(),
+            Key::Play | Key::Pause | Key::PlayPause | Key::FastForward => self.show_overlay(),
             Key::Right if shown && self.pl_focus == PlFocus::Knob => self.show_overlay(),
             Key::Up | Key::Down if !shown => {
                 self.pl_focus = PlFocus::Knob;
@@ -233,6 +250,7 @@ impl App {
             self.stalls.high_stay = false;
             player.proxy.set_max_height(self.qpick.or(self.stalls.cap).unwrap_or(1080));
         }
+        self.stalls.wd.reset_for_channel();
         player.play(login);
         player.hold = true;
         self.noted = None;
@@ -655,6 +673,7 @@ impl App {
             unsafe { crate::ffi::SDL_StopTextInput() };
         }
         self.keep_position(player);
+        self.stalls.wd.reset_for_channel();
         self.rw.behind = None;
         if !self.give_back_preview(player) {
             player.stop();
