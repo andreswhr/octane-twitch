@@ -132,6 +132,7 @@ impl Proxy {
     pub fn switch(&self, login: &str) -> u64 {
         let mut g = self.state.lock().unwrap();
         g.want = Some(login.to_string());
+        g.playlist.clear();
         g.offline = false;
         g.error = None;
         g.epoch += 1;

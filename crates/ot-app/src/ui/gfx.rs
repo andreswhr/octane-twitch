@@ -70,7 +70,6 @@ extern "C" {
     fn glDeleteBuffers(n: c_int, b: *const GLuint);
     fn glBindBuffer(t: GLenum, b: GLuint);
     fn glBufferData(t: GLenum, size: isize, data: *const c_void, usage: GLenum);
-    fn glBufferSubData(t: GLenum, offset: isize, size: isize, data: *const c_void);
     fn glEnableVertexAttribArray(i: GLuint);
     fn glVertexAttribPointer(i: GLuint, size: GLint, t: GLenum, norm: u8, stride: c_int, off: *const c_void);
     fn glDrawArrays(mode: GLenum, first: GLint, count: c_int);
@@ -253,12 +252,9 @@ struct SavedState {
     opacity: Vec<f32>,
 }
 
-const VBO_CAP: usize = 24576;
-
 pub struct Gfx {
     progs: [Prog; 6],
     vbo: GLuint,
-    vbo_off: usize,
     vtx: Vec<Vtx>,
     cur: Option<P>,
     cur_tex: GLuint,
@@ -382,7 +378,6 @@ impl Gfx {
             let mut vbo = 0;
             glGenBuffers(1, &mut vbo);
             glBindBuffer(GL_ARRAY_BUFFER, vbo);
-            glBufferData(GL_ARRAY_BUFFER, (VBO_CAP * std::mem::size_of::<Vtx>()) as isize, std::ptr::null(), GL_STREAM_DRAW);
             glActiveTexture(GL_TEXTURE0);
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -390,8 +385,7 @@ impl Gfx {
             Ok(Gfx {
                 progs,
                 vbo,
-                vbo_off: 0,
-                vtx: Vec::with_capacity(VBO_CAP),
+                vtx: Vec::with_capacity(24576),
                 cur: None,
                 cur_tex: 0,
                 bound_prog: 0,
@@ -565,13 +559,8 @@ impl Gfx {
             if !matches!(p, P::Shape | P::Glare) {
                 glBindTexture(GL_TEXTURE_2D, self.cur_tex);
             }
-            if self.vbo_off + n > VBO_CAP {
-                glBufferData(GL_ARRAY_BUFFER, (VBO_CAP * stride) as isize, std::ptr::null(), GL_STREAM_DRAW);
-                self.vbo_off = 0;
-            }
-            glBufferSubData(GL_ARRAY_BUFFER, (self.vbo_off * stride) as isize, (n * stride) as isize, self.vtx.as_ptr() as *const c_void);
-            glDrawArrays(GL_TRIANGLES, self.vbo_off as c_int, n as c_int);
-            self.vbo_off += n;
+            glBufferData(GL_ARRAY_BUFFER, (n * stride) as isize, self.vtx.as_ptr() as *const c_void, GL_STREAM_DRAW);
+            glDrawArrays(GL_TRIANGLES, 0, n as c_int);
         }
         self.draw_calls += 1;
         self.vtx.clear();
