@@ -17,6 +17,8 @@ pub const SDL_GL_CONTEXT_MAJOR_VERSION: c_int = 17;
 pub const SDL_GL_CONTEXT_PROFILE_MASK: c_int = 21;
 pub const SDL_GL_CONTEXT_PROFILE_ES: c_int = 4;
 pub const SDL_GL_ALPHA_SIZE: c_int = 3;
+pub const SDL_DISABLE: c_int = 0;
+pub const SDL_ENABLE: c_int = 1;
 
 pub const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
 pub const GL_SCISSOR_TEST: u32 = 0x0C11;
@@ -65,6 +67,7 @@ extern "C" {
     pub fn SDL_GetWindowSize(w: *mut c_void, x: *mut c_int, y: *mut c_int);
     pub fn SDL_StartTextInput();
     pub fn SDL_StopTextInput();
+    pub fn SDL_ShowCursor(toggle: c_int) -> c_int;
 
     pub fn glClearColor(r: f32, g: f32, b: f32, a: f32);
     pub fn glClear(mask: u32);

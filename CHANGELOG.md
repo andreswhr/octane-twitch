@@ -4,6 +4,12 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.3.1]
+
+- Player: the Magic Remote's cursor hides after 3 seconds without moving the remote, or when a D-pad key is
+  pressed. A click, the wheel or a key brings it back (webOS sends no pointer movement while it is hidden, so a
+  shake alone does not).
+
 ## [0.3.0]
 
 - Settings › Updates: looks for a newer release and, on a TV with the Homebrew Channel, installs it after asking
