@@ -24,6 +24,11 @@ impl App {
         self.update_tick(player);
     }
 
+    /// True while on the player screen and no keyboard/modal expects pointer input.
+    pub fn can_hide_cursor(&self) -> bool {
+        self.screen == Screen::Player && self.compose.is_none() && self.qmenu.is_none() && self.unf_box.is_none()
+    }
+
     /// Accent, orbs, the chat settings' example and the backdrop's fade.
     fn tick_motion(&mut self, dt: f32) {
         self.time_s += dt;

@@ -299,6 +299,14 @@ fn run() -> anyhow::Result<()> {
     let mut last = Instant::now();
     let mut last_status = Instant::now();
     let (mut fps_n, mut fps_t, mut fps) = (0u32, Instant::now(), 0.0f32);
+    // The Magic Remote's cursor hides on the player after a while without pointer input (or on a D-pad key), as
+    // Stremio Origin hides it (issue #2). While hidden, webOS sends the app no motion, so it comes back on a click,
+    // the wheel or a key (which bring a motion event), not on a shake; a jitter under CURSOR_WAKE_PX is dropped.
+    const CURSOR_HIDE_AFTER: Duration = Duration::from_secs(3);
+    const CURSOR_WAKE_PX: f32 = 4.0;
+    let mut cursor_visible = true;
+    let mut last_pointer_at: Option<Instant> = None;
+    let mut last_pointer_pos: Option<(f32, f32)> = None;
     while !app.quit {
         let mut ev = SdlEvent([0; 56]);
         while unsafe { SDL_PollEvent(&mut ev) } != 0 {
@@ -308,6 +316,10 @@ fn run() -> anyhow::Result<()> {
                     if ev.u32_at(20) == 505 {
                         app.quit = true; // EXIT
                     } else if let Some(k) = key_of(&ev) {
+                        if app.can_hide_cursor() && cursor_visible && last_pointer_at.is_some() {
+                            unsafe { SDL_ShowCursor(SDL_DISABLE) };
+                            cursor_visible = false;
+                        }
                         app.key_down(k, &mut player, &catalog);
                     }
                 }
@@ -326,11 +338,29 @@ fn run() -> anyhow::Result<()> {
                         continue; // the left button only
                     }
                     let (x, y) = (ev.i32_at(20) as f32 * sx, ev.i32_at(24) as f32 * sy);
+                    let moved = click
+                        || last_pointer_pos
+                            .is_none_or(|(px, py)| (x - px).abs() >= CURSOR_WAKE_PX || (y - py).abs() >= CURSOR_WAKE_PX);
+                    if moved {
+                        last_pointer_pos = Some((x, y));
+                        last_pointer_at = Some(Instant::now());
+                        if !cursor_visible {
+                            unsafe { SDL_ShowCursor(SDL_ENABLE) };
+                            cursor_visible = true;
+                        }
+                    } else if !cursor_visible {
+                        continue;
+                    }
                     app.pointer(x, y, click, &mut player, &catalog);
                 }
                 SDL_MOUSEWHEEL => {
                     let dy = ev.i32_at(20);
                     if dy != 0 {
+                        last_pointer_at = Some(Instant::now());
+                        if !cursor_visible {
+                            unsafe { SDL_ShowCursor(SDL_ENABLE) };
+                            cursor_visible = true;
+                        }
                         app.wheel(dy < 0, &mut player, &catalog);
                     }
                 }
@@ -362,6 +392,10 @@ fn run() -> anyhow::Result<()> {
             player.proxy.set_auth(t);
         }
         app.tick(&mut player, &catalog, dt);
+        if app.can_hide_cursor() && cursor_visible && last_pointer_at.is_some_and(|t| t.elapsed() >= CURSOR_HIDE_AFTER) {
+            unsafe { SDL_ShowCursor(SDL_DISABLE) };
+            cursor_visible = false;
+        }
         images.pump(3);
 
         gfx.begin(app.clear());
