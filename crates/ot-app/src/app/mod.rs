@@ -489,7 +489,7 @@ pub struct App {
     prompt: Prompt,
     // Following
     following: Rows,
-    fol_loaded: bool,
+    following_refresh: ot_core::follow::FollowingRefresh,
     // Channel page rows and buttons
     ch_rows: Rows,
     ch_latest: Option<Card>,
@@ -674,7 +674,7 @@ impl App {
             prof_focus: 0,
             prompt: Prompt::default(),
             following: Rows::default(),
-            fol_loaded: false,
+            following_refresh: Default::default(),
             ch_rows: Rows::default(),
             ch_latest: None,
             ch_in_rows: false,
@@ -838,12 +838,15 @@ impl App {
                 self.ch_rows.set(rows);
                 self.ch_latest = latest;
             }
-            Msg::Following(rows) => {
-                self.list_answered();
-                self.following = Rows::default();
-                self.following.set(rows);
-                self.fol_loaded = true;
-                self.loading = false;
+            Msg::Following(session, rows) => {
+                if !self.following_refresh.finish(session) {
+                    return;
+                }
+                self.following.keep(rows);
+                if self.screen == Screen::Following {
+                    self.list_answered();
+                    self.loading = false;
+                }
             }
             Msg::Play(id, url, hls) => {
                 if let Some(p) = self.preview.as_mut().filter(|p| !p.live && !p.started && p.key == id) {
@@ -885,7 +888,6 @@ impl App {
                 if self.pl_follow.as_ref().is_some_and(|(l, _)| l.eq_ignore_ascii_case(&login)) {
                     self.pl_follow = Some((login.clone(), on));
                 }
-                self.fol_loaded = false;
                 self.toast(&if on { format!("You are now following {login}") } else { format!("You unfollowed {login}") });
             }
             Msg::Variants(id, vs) => {
@@ -1111,10 +1113,7 @@ impl App {
                     return;
                 }
                 self.screen = Screen::Following;
-                if !self.fol_loaded {
-                    self.loading = true;
-                    catalog.ask(Ask::Following);
-                }
+                self.refresh_following(catalog, true);
             }
             "Browse" => {
                 self.screen = Screen::Browse;

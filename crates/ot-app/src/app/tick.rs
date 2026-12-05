@@ -288,9 +288,19 @@ impl App {
         }
     }
 
+    pub(super) fn refresh_following(&mut self, catalog: &Catalog, selected: bool) {
+        let visible = self.screen == Screen::Following && self.account.is_some();
+        if let Some(session) = self.following_refresh.request(visible, selected) {
+            self.loading = true;
+            self.retry_due = None;
+            catalog.ask(Ask::Following(session));
+        }
+    }
+
     /// Favorites and History ask Twitch again each time they show with an answer older than a minute (also back from
     /// a channel or a player, bolli favorites.ts show).
     fn tick_refresh(&mut self, catalog: &Catalog) {
+        self.refresh_following(catalog, false);
         let stale = |t: Option<Instant>| t.is_none_or(|t| t.elapsed().as_millis() as u64 >= favcore::STALE_MS);
         if self.screen == Screen::Favorites && !self.favs.is_empty() && stale(self.fav_asked) {
             self.ask_favorites(catalog);
