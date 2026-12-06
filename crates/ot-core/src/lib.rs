@@ -25,6 +25,7 @@ pub mod http;
 pub mod live;
 pub mod points;
 pub mod prefs;
+pub mod profile;
 pub mod server;
 pub mod screensaver;
 pub mod timeline;
