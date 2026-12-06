@@ -4,10 +4,6 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
-## [0.3.2]
-
-- Following refreshes when you select it or return from playback, so channels that have gone offline move out of the live row.
-
 ## [0.3.1]
 
 - Player: the Magic Remote's cursor hides after 3 seconds without moving the remote, or when a D-pad key is
