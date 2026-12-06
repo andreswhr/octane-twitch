@@ -58,6 +58,21 @@ impl Twitch {
 
     /// One GQL request; `data`, or an error with Twitch's messages. `as_guest`: without the account.
     pub fn gql(&self, query: &str, variables: Value, as_guest: bool) -> anyhow::Result<Value> {
+        let (req, body) = self.gql_request(query, variables, as_guest);
+        Self::gql_data(req.send_string(&body))
+    }
+
+    /// Playback lookups are read-only even though GQL uses POST. Replay once if the peer disconnects.
+    pub(crate) fn playback_gql(&self, query: &str, variables: Value, as_guest: bool) -> anyhow::Result<Value> {
+        let (req, body) = self.gql_request(query, variables, as_guest);
+        let response = match req.clone().send_string(&body) {
+            Err(e) if is_disconnect(&e) => req.send_string(&body),
+            result => result,
+        };
+        Self::gql_data(response)
+    }
+
+    fn gql_request(&self, query: &str, variables: Value, as_guest: bool) -> (ureq::Request, String) {
         let mut req = self
             .agent
             .post(GQL_URL)
@@ -70,7 +85,11 @@ impl Twitch {
             req = req.set("Authorization", &auth);
         }
         let body = json!({ "query": query, "variables": variables }).to_string();
-        let reply: Value = match req.send_string(&body) {
+        (req, body)
+    }
+
+    fn gql_data(response: Result<ureq::Response, ureq::Error>) -> anyhow::Result<Value> {
+        let reply: Value = match response {
             Ok(r) => serde_json::from_str(&r.into_string()?)?,
             Err(ureq::Error::Status(code, r)) => bail!("gql HTTP {code}: {}", r.into_string().unwrap_or_default()),
             Err(e) => return Err(http::sanitize_error(e)),
@@ -108,7 +127,7 @@ impl Twitch {
     /// `as_guest` false: with the account (a subscribers-only stream, bolli session.ts asks it again signed in).
     pub fn live_token_as(&self, login: &str, player_type: &str, platform: &str, as_guest: bool) -> anyhow::Result<Token> {
         let q = "query($id: String!, $platform: String!, $playerType: String!) { streamPlaybackAccessToken(channelName: $id, params: {platform: $platform, playerType: $playerType}) { value signature } }";
-        let d = self.gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), as_guest)?;
+        let d = self.playback_gql(q, json!({ "id": login, "platform": platform, "playerType": player_type }), as_guest)?;
         let t = &d["streamPlaybackAccessToken"];
         match (t["value"].as_str(), t["signature"].as_str()) {
             (Some(v), Some(s)) => Ok(Token { value: v.into(), signature: s.into(), player_type: player_type.into() }),
@@ -155,6 +174,15 @@ impl Twitch {
     }
 }
 
+fn is_disconnect(error: &ureq::Error) -> bool {
+    use std::error::Error;
+    use std::io::ErrorKind;
+
+    error.source().and_then(|cause| cause.downcast_ref::<std::io::Error>()).is_some_and(|io| {
+        matches!(io.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe)
+    })
+}
+
 /// Percent-encoding for query keys/values (RFC 3986 unreserved kept).
 pub fn enc(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -182,6 +210,58 @@ pub fn random_id(n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Error, ErrorKind};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    fn mock_gql(
+        respond: impl Fn(usize) -> Result<ureq::Response, ureq::Error> + Send + Sync + 'static,
+    ) -> (super::Twitch, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&calls);
+        let mut tw = super::Twitch::new(Default::default(), None);
+        tw.agent = ureq::builder()
+            .middleware(move |_: ureq::Request, _: ureq::MiddlewareNext| respond(count.fetch_add(1, Ordering::SeqCst)))
+            .build();
+        (tw, calls)
+    }
+
+    #[test]
+    fn playback_recovers_after_one_connection_reset() {
+        let (tw, calls) = mock_gql(|attempt| match attempt {
+            0 => Err(Error::from(ErrorKind::ConnectionReset).into()),
+            _ => ureq::Response::new(200, "OK", r#"{"data":{"streamPlaybackAccessToken":{"value":"v","signature":"s"}}}"#),
+        });
+        let token = tw.live_token("example", "site", "tv").unwrap();
+        assert_eq!(token.value, "v");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn persistent_disconnects_stop_after_the_second_attempt() {
+        let (tw, calls) = mock_gql(|_| Err(Error::from(ErrorKind::ConnectionReset).into()));
+        assert!(tw.live_token("example", "site", "tv").is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn playback_does_not_retry_server_rejections() {
+        let (tw, calls) = mock_gql(|_| Err(ureq::Error::Status(403, ureq::Response::new(403, "Forbidden", "")?)));
+        assert!(tw.live_token("example", "site", "tv").is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let (tw, calls) = mock_gql(|_| ureq::Response::new(200, "OK", r#"{"errors":[{"message":"Denied"}]}"#));
+        assert!(tw.live_token("example", "site", "tv").is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn ordinary_gql_does_not_replay_a_post() {
+        let (tw, calls) = mock_gql(|_| Err(Error::from(ErrorKind::ConnectionReset).into()));
+        assert!(tw.gql("mutation { example }", serde_json::json!({}), false).is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn enc_and_ids() {
         assert_eq!(super::enc("a b/{\"x\"}"), "a%20b%2F%7B%22x%22%7D");
