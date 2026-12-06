@@ -14,7 +14,8 @@ impl App {
         self.proxy_auth = Some(Some(token.clone()));
         catalog.ask(Ask::SetToken(Some(token)));
         self.account = Some(login);
-        self.fol_loaded = false;
+        self.following_refresh.change_account();
+        self.following = Rows::default();
         self.signin = None;
         self.sign_code = None;
         self.go(0, catalog);
@@ -26,7 +27,7 @@ impl App {
         self.proxy_auth = Some(None);
         self.auth_token = None;
         self.account = None;
-        self.fol_loaded = false;
+        self.following_refresh.change_account();
         self.following = Rows::default();
         self.go(0, catalog);
     }
