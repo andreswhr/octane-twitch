@@ -4,6 +4,17 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.3.2]
+
+- Following: selecting it, or coming back to it with Back from the player or a channel, asks Twitch for a fresh
+  list. Before, a stream that had ended stayed in the live row for the rest of the session (issue #6).
+- Sign-in: if the profile cannot be saved, the app offers Try again or Continue for now instead of silently losing
+  the sign-in at the next start. The saved sign-in is replaced atomically, and the app says when a saved profile
+  cannot be read or removed at sign-out.
+- Playback: a live, video or clip lookup whose connection drops is retried once before the error with Reload
+  appears.
+- Tested on webOS 10.3 only.
+
 ## [0.3.1]
 
 - Player: the Magic Remote's cursor hides after 3 seconds without moving the remote, or when a D-pad key is
