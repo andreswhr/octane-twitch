@@ -230,14 +230,13 @@ impl App {
             Ok(()) => {
                 self.upd.installing = true;
                 self.upd.progress = Some(0.0);
-                self.prompt = Prompt {
+                self.enter_prompt(Prompt {
                     title: format!("Updating to version {}", rel.version),
                     lines: vec![("Starting…".into(), false)],
                     buttons: Vec::new(),
                     focus: 0,
                     no_art: true,
-                };
-                self.screen = Screen::Ended;
+                });
             }
             Err(e) => {
                 crate::log(&format!("update: install call: {e}"));

@@ -24,6 +24,7 @@ pub mod hls;
 pub mod http;
 pub mod live;
 pub mod points;
+pub mod pointer;
 pub mod prefs;
 pub mod server;
 pub mod screensaver;
