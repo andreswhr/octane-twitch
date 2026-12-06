@@ -273,6 +273,7 @@ enum Hit {
     Profile(usize),
     Ov(usize),
     Quality(usize),
+    Unfollow(usize),
     Setting(usize),
     /// The player's avatar.
     PlAvatar,
@@ -804,7 +805,7 @@ impl App {
             Msg::Update(r) => self.on_update(r),
             Msg::Home(rows) => {
                 self.list_answered();
-                self.home.set(rows);
+                self.home.keep(rows);
                 self.loading = false;
                 self.error = None;
             }
@@ -988,7 +989,12 @@ impl App {
 
     fn show_prompt(&mut self, title: &str, line: &str, buttons: Vec<(String, Act)>) {
         let lines = if line.is_empty() { Vec::new() } else { vec![(line.to_string(), false)] };
-        self.prompt = Prompt { title: title.into(), lines, buttons, focus: 0, no_art: false };
+        self.enter_prompt(Prompt { title: title.into(), lines, buttons, focus: 0, no_art: false });
+    }
+
+    fn enter_prompt(&mut self, prompt: Prompt) {
+        self.close_chat_input();
+        self.prompt = prompt;
         self.screen = Screen::Ended;
     }
 
@@ -1141,6 +1147,9 @@ impl App {
     /// a click is OK on it; while playing a click is OK (the overlay's buttons are pressed where they are).
     pub fn pointer(&mut self, x: f32, y: f32, click: bool, player: &mut Player, catalog: &Catalog) {
         self.pointer_on = true;
+        if click {
+            self.cancel_tile_press();
+        }
         let hit = self.hits.borrow().iter().rev().find(|h| x >= h.0 && x < h.0 + h.2 && y >= h.1 && y < h.1 + h.3).map(|h| h.4);
         // The channel's menu takes the pointer while open; a favorite being moved goes by the keys only.
         if self.hold.menu.is_some() {
@@ -1161,8 +1170,17 @@ impl App {
         if self.screen == Screen::Player {
             let shown = Instant::now() < self.overlay_until;
             self.show_overlay();
+            if self.unf_box.is_some() {
+                if let Some(Hit::Unfollow(i)) = hit {
+                    self.unf_box = Some(i);
+                    if click {
+                        self.key(Key::Ok, player, catalog);
+                    }
+                }
+                return;
+            }
             match hit {
-                Some(Hit::Ov(i)) if shown && self.unf_box.is_none() => {
+                Some(Hit::Ov(i)) if shown => {
                     if let Some(b) = self.ov_buttons().get(i) {
                         self.ov_btn = *b;
                         self.ov_btn_set = true;
@@ -1172,7 +1190,7 @@ impl App {
                         self.key(Key::Ok, player, catalog);
                     }
                 }
-                Some(Hit::PlAvatar) if shown && self.unf_box.is_none() => {
+                Some(Hit::PlAvatar) if shown => {
                     self.pl_focus = PlFocus::Avatar;
                     if click {
                         self.key(Key::Ok, player, catalog);
@@ -1254,8 +1272,9 @@ impl App {
                 self.set_focus = i;
             }
             Hit::Retry => self.in_menu = false,
-            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted | Hit::Hold(_) => {}
+            Hit::Ov(_) | Hit::Quality(_) | Hit::Unfollow(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted | Hit::Hold(_) => {}
         }
+        self.check_tile_press();
         if click {
             let prev = self.screen;
             self.key(if h == Hit::Back { Key::Back } else { Key::Ok }, player, catalog);
@@ -1268,6 +1287,7 @@ impl App {
 
     /// A wheel turn: rows up or down, as the arrows.
     pub fn wheel(&mut self, down: bool, player: &mut Player, catalog: &Catalog) {
+        self.cancel_tile_press();
         self.key(if down { Key::Down } else { Key::Up }, player, catalog);
     }
 
@@ -1498,7 +1518,7 @@ impl App {
     }
 
     /// Shows the player's overlay for five more seconds.
-    fn show_overlay(&mut self) {
+    pub fn show_overlay(&mut self) {
         self.overlay_until = Instant::now() + Duration::from_secs(5);
     }
 
@@ -1544,6 +1564,27 @@ impl App {
 
     fn toast(&mut self, s: &str) {
         self.toast = Some(Toast { text: s.to_string(), until: Instant::now() + Duration::from_secs(4) });
+    }
+
+    pub fn enter_background(&mut self, player: &Player) {
+        self.clear_held_key();
+        self.stalls.wd.reset_for_channel();
+        if let Some(watch) = &self.watch {
+            watch.playing.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(chat) = &self.chat {
+            chat.set_position(player.position, false);
+        }
+        if self.playing.is_some() && player.phase == Phase::Playing {
+            self.keep_position(player);
+        }
+    }
+
+    /// A live chat worker may still be receiving lines. Keep its bounded history up to date.
+    pub fn drain_background_chat(&mut self) {
+        if let Some(chat) = &mut self.chat {
+            chat.tick();
+        }
     }
 
     /// The clear colour: the player screen lets the video plane show through.
