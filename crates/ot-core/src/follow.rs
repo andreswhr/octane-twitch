@@ -17,6 +17,41 @@ use std::collections::HashMap;
 
 const HELIX: &str = "https://api.twitch.tv/helix";
 
+/// Refresh Following on entry (including Back from playback) or explicit selection.
+#[derive(Default)]
+pub struct FollowingRefresh {
+    visible: bool,
+    pending: bool,
+    session: u64,
+}
+
+impl FollowingRefresh {
+    pub fn session(&self) -> u64 {
+        self.session
+    }
+
+    pub fn request(&mut self, visible: bool, selected: bool) -> Option<u64> {
+        let entered = visible && !self.visible;
+        self.visible = visible;
+        if visible && (entered || selected) && !self.pending {
+            self.pending = true;
+            Some(self.session)
+        } else {
+            None
+        }
+    }
+
+    pub fn finish(&mut self, session: u64) -> bool {
+        session == self.session && std::mem::take(&mut self.pending)
+    }
+
+    pub fn change_account(&mut self) {
+        self.session += 1;
+        self.pending = false;
+        self.visible = false;
+    }
+}
+
 /// Bolli `api/follow.ts` mutations & state query.
 pub const FOLLOW_CHANNEL_MUTATION: &str = "mutation Follow($id: ID!) { followUser(input: { targetID: $id, disableNotifications: true }) { follow { user { id self { follower { followedAt } } } } } }";
 pub const UNFOLLOW_CHANNEL_MUTATION: &str = "mutation Unfollow($id: ID!) { unfollowUser(input: { targetID: $id }) { follow { user { id } } } }";
@@ -273,6 +308,31 @@ pub fn unfollow_channel(tw: &Twitch, login: &str) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn following_refreshes_on_return_and_reselection() {
+        let mut refresh = FollowingRefresh::default();
+        let session = refresh.request(true, true).unwrap();
+        assert_eq!(refresh.request(true, true), None); // still loading
+        assert!(refresh.finish(session));
+        assert_eq!(refresh.request(true, false), None); // another frame on Following
+
+        assert_eq!(refresh.request(false, false), None); // Home or playback
+        assert_eq!(refresh.request(true, false), Some(session)); // Back to Following
+        assert!(refresh.finish(session));
+        assert_eq!(refresh.request(true, true), Some(session)); // select the same tab
+    }
+
+    #[test]
+    fn a_previous_accounts_reply_cannot_finish_a_new_request() {
+        let mut refresh = FollowingRefresh::default();
+        let old = refresh.request(true, true).unwrap();
+        refresh.change_account();
+        let current = refresh.request(true, true).unwrap();
+        assert!(!refresh.finish(old));
+        assert_eq!(refresh.request(true, true), None);
+        assert!(refresh.finish(current));
+    }
 
     #[test]
     fn parse_helix_followed_and_merge_fixture() {

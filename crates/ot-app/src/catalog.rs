@@ -61,7 +61,7 @@ pub enum Msg {
     Channel(ot_core::browse::ChannelInfo),
     /// A channel page's rows (bolli channel.ts: Twitch's shelves) and its latest video (Watch Latest Video).
     ChannelRows(String, Vec<Row>, Option<Card>),
-    Following(Vec<Row>),
+    Following(u64, Vec<Row>),
     /// What to give the player for a video or clip: (card id, address, HLS or a file).
     Play(String, String, bool),
     /// A past broadcast's stretches Twitch muted for copyrighted audio ((start, end) s).
@@ -111,7 +111,7 @@ pub enum Msg {
 pub enum ListKey {
     Home,
     Browse,
-    Following,
+    Following(u64),
     Category(String),
     Channel(String),
     Search(String),
@@ -122,7 +122,7 @@ impl ListKey {
         Some(match a {
             Ask::Home => ListKey::Home,
             Ask::Browse => ListKey::Browse,
-            Ask::Following => ListKey::Following,
+            Ask::Following(session) => ListKey::Following(*session),
             Ask::Category(n) => ListKey::Category(n.clone()),
             Ask::Channel(l) | Ask::ChannelRows(l) => ListKey::Channel(l.clone()),
             Ask::Search(t) => ListKey::Search(t.clone()),
@@ -135,7 +135,7 @@ impl ListKey {
         match self {
             ListKey::Home => vec![Ask::Home],
             ListKey::Browse => vec![Ask::Browse],
-            ListKey::Following => vec![Ask::Following],
+            ListKey::Following(session) => vec![Ask::Following(*session)],
             ListKey::Category(n) => vec![Ask::Category(n.clone())],
             ListKey::Channel(l) => vec![Ask::Channel(l.clone()), Ask::ChannelRows(l.clone())],
             ListKey::Search(t) => vec![Ask::Search(t.clone())],
@@ -191,7 +191,7 @@ pub enum Ask {
     Category(String),
     Channel(String),
     ChannelRows(String),
-    Following,
+    Following(u64),
     /// The playback address of a video (id) or a clip (slug).
     PlayVideo(String),
     PlayClip(String),
@@ -409,7 +409,7 @@ impl Catalog {
                         Ask::Ahead(..) => continue,
                         Ask::Channel(login) => ot_core::browse::channel(&tw, &login).map(Msg::Channel),
                         Ask::ChannelRows(login) => channel_rows(&tw, &login),
-                        Ask::Following => following(&tw).map(Msg::Following),
+                        Ask::Following(session) => following(&tw).map(|rows| Msg::Following(session, rows)),
                         Ask::LiveInfo(login) => Ok(Msg::LiveInfo(login.clone(), ot_core::vod::live_info(&tw, &login).ok())),
                         // A failure says why (Subscribers Only, Oh bummer…), never the URL: it has the token.
                         Ask::PlayVideo(id) => match play_video(&tw, &id) {

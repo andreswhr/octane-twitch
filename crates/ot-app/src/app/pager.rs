@@ -15,7 +15,7 @@ impl App {
         Some(match self.screen {
             Screen::Home => ListKey::Home,
             Screen::Browse => ListKey::Browse,
-            Screen::Following => ListKey::Following,
+            Screen::Following => ListKey::Following(self.following_refresh.session()),
             Screen::Category => ListKey::Category(self.cat_name.clone()),
             Screen::Channel => ListKey::Channel(self.ch_login.clone()),
             Screen::Search if !self.results_for.is_empty() => ListKey::Search(self.results_for.clone()),
@@ -41,6 +41,11 @@ impl App {
     }
 
     pub(super) fn list_failed(&mut self, key: ListKey, refused: bool) {
+        if let ListKey::Following(session) = key {
+            if !self.following_refresh.finish(session) || self.screen != Screen::Following {
+                return;
+            }
+        }
         self.loading = false;
         self.searching = false;
         if self.current_list().as_ref() != Some(&key) {
@@ -66,6 +71,10 @@ impl App {
     }
 
     fn ask_list(&mut self, key: &ListKey, catalog: &Catalog) {
+        if matches!(key, ListKey::Following(_)) {
+            self.refresh_following(catalog, true);
+            return;
+        }
         self.retry_due = None;
         self.loading = true;
         for a in key.asks() {
