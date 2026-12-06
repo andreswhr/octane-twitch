@@ -198,12 +198,16 @@ fn run() -> anyhow::Result<()> {
     // sign-in there ({"token","login"}); else a guest.
     let data = app_dir().join("data");
     let _ = std::fs::create_dir_all(&data);
-    let saved: Option<serde_json::Value> = std::fs::read_to_string(data.join("token.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
-    let token = saved.as_ref().and_then(|v| v["token"].as_str().map(str::to_string));
-    let mut account = saved.as_ref().and_then(|v| v["login"].as_str().map(str::to_string));
-    if token.is_some() && account.is_none() {
-        account = Some("Profile".into());
-    }
+    let saved = ot_core::profile::load(&data);
+    let restore_failed = saved.is_err();
+    let (token, account) = match saved {
+        Ok(Some(saved)) => (Some(saved.token), Some(saved.login)),
+        Ok(None) => (None, None),
+        Err(e) => {
+            log(&format!("restoring saved sign-in failed: {:?}", e.kind()));
+            (None, None)
+        }
+    };
     log(&format!("signed in: {}", token.is_some()));
     #[cfg(feature = "test-hooks")]
     {
@@ -215,6 +219,9 @@ fn run() -> anyhow::Result<()> {
     player.proxy.set_auth(token.clone());
     let catalog = catalog::Catalog::start(token.clone());
     let mut app = app::App::new(&catalog, &data, account, token);
+    if restore_failed {
+        app.toast("Octane couldn't read your saved sign-in. You can sign in again in Settings.");
+    }
     // Launch parameter: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
     // {"profile":"<login>"} opens a channel's page.
     player.silent = params["mute"].as_bool().unwrap_or(false);

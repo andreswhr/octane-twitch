@@ -4,12 +4,6 @@ use super::*;
 
 impl App {
     pub(super) fn signed_in(&mut self, token: String, login: String, catalog: &Catalog) {
-        let _ = favcore::atomic_write_json(&self.data_dir, "token.json", &serde_json::json!({ "token": token, "login": login }));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(self.data_dir.join("token.json"), std::fs::Permissions::from_mode(0o600));
-        }
         self.auth_token = Some(token.clone());
         self.proxy_auth = Some(Some(token.clone()));
         catalog.ask(Ask::SetToken(Some(token)));
@@ -18,10 +12,26 @@ impl App {
         self.signin = None;
         self.sign_code = None;
         self.go(0, catalog);
+        self.save_sign_in();
+    }
+
+    pub(super) fn save_sign_in(&mut self) {
+        let Some((token, login)) = self.auth_token.as_deref().zip(self.account.as_deref()) else { return };
+        if let Err(e) = ot_core::profile::save(&self.data_dir, token, login) {
+            crate::log(&format!("saving sign-in failed: {:?}", e.kind()));
+            self.show_prompt(
+                "Couldn't save your sign-in",
+                "You're signed in for this session. Try saving again to keep your profile when Octane restarts.",
+                vec![("Try again".into(), Act::SaveSignIn), ("Continue for now".into(), Act::Home)],
+            );
+        }
     }
 
     pub(super) fn sign_out(&mut self, catalog: &Catalog) {
-        let _ = std::fs::remove_file(self.data_dir.join("token.json"));
+        if let Err(e) = ot_core::profile::clear(&self.data_dir) {
+            crate::log(&format!("removing saved sign-in failed: {:?}", e.kind()));
+            self.toast("Signed out for this session. Octane couldn't remove the saved sign-in.");
+        }
         catalog.ask(Ask::SetToken(None));
         self.proxy_auth = Some(None);
         self.auth_token = None;

@@ -219,6 +219,7 @@ enum ListItem {
 enum Act {
     Profile,
     Home,
+    SaveSignIn,
     Again,
     Back,
     Reload,
@@ -1014,6 +1015,10 @@ impl App {
                 self.menu = 0;
                 self.playing = None;
             }
+            Act::SaveSignIn => {
+                self.screen = Screen::Home;
+                self.save_sign_in();
+            }
             Act::Again | Act::Reload => {
                 if let Some(mut c) = self.playing.clone() {
                     if c.kind == Kind::Stream {
@@ -1542,7 +1547,7 @@ impl App {
         }
     }
 
-    fn toast(&mut self, s: &str) {
+    pub(crate) fn toast(&mut self, s: &str) {
         self.toast = Some(Toast { text: s.to_string(), until: Instant::now() + Duration::from_secs(4) });
     }
 
