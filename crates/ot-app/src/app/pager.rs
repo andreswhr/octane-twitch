@@ -46,6 +46,9 @@ impl App {
                 return;
             }
         }
+        if key == ListKey::Home {
+            self.home_keep = false;
+        }
         self.loading = false;
         self.searching = false;
         if self.current_list().as_ref() != Some(&key) {
@@ -107,11 +110,11 @@ impl App {
     pub(super) fn draw_failed(&self, g: &mut Gfx, t: &mut Text, y: f32) {
         let acc = self.accent.cur;
         if self.loading {
-            t.draw_centered(g, "Loading…", W / 2.0, y + 20.0, 32, Weight::Regular, MUTED);
+            t.draw_centered(g, tr("Loading…"), W / 2.0, y + 20.0, 32, Weight::Regular, MUTED);
             return;
         }
-        t.draw_centered(g, "Something went wrong", W / 2.0, y, 44, Weight::Bold, TEXT);
-        let label = "Try Again";
+        t.draw_centered(g, tr("Something went wrong"), W / 2.0, y, 44, Weight::Bold, TEXT);
+        let label = tr("Try Again");
         let w = t.measure(label, 27, Weight::Bold) + 72.0;
         let (bx, by) = (W / 2.0 - w / 2.0, y + 84.0);
         self.hit(bx, by, w, 66.0, Hit::Retry);

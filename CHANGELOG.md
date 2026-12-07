@@ -4,6 +4,16 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.4.0]
+
+- Player overlay: compact icon buttons for Options (gear), Show/Hide Chat (rounded speech bubble) and Go Back (`<`),
+  with focus tooltips; Quality now shows only the active quality (for example `Auto` or `1080p60`).
+- Languages: added Spanish (Spain) translation and a Language setting (System, English, Español (España)) that follows
+  the TV's UI locale by default.
+- Home top bar: wider Octane brand pill and a circular refresh button beside it to reload Home while keeping row focus.
+- Magic Remote on past broadcasts: clicking the video after hovering a button or the avatar now pauses/resumes instead
+  of activating the previously hovered control, and hovering the seek bar returns focus to the track.
+
 ## [0.3.2]
 
 - Following: selecting it, or coming back to it with Back from the player or a channel, asks Twitch for a fresh

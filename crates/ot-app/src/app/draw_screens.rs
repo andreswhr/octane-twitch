@@ -112,145 +112,6 @@ impl App {
         self.orbs.draw(g, orb_strength, &self.accent.cur);
     }
 
-    /// Floating Stremio Origin Liquid Glass top bar:
-    /// - Left: Liquid Glass brand pill (the Octane mark and name)
-    /// - Center: refractive Liquid Glass capsule (`Home · History · Favorites · Following · Browse · Search`) with elastic sliding accent pill
-    /// - Right: Liquid Glass Account pill + Liquid Glass 24h live Clock pill (`23:21`)
-    pub(super) fn draw_menu(&mut self, g: &mut Gfx, t: &mut Text) {
-        let acc = self.accent.cur;
-        let btex = self.glass_bg.tex_id();
-        let bar_cy = 58.0;
-
-        // 1. Top-left sleek Liquid Glass brand pill.
-        let brand_w = 176.0;
-        let brand_h = 64.0;
-        let (bx, by) = (56.0, bar_cy - brand_h / 2.0);
-        glass::lglass_liquid(g, btex, bx, by, brand_w, brand_h, brand_h / 2.0, 0.92, 0.10, 1, self.time_s, &acc);
-        let logo = self.logo.get_or_insert_with(|| {
-            let im = image::load_from_memory(include_bytes!("../ui/logo-menu.png")).expect("logo").to_rgba8();
-            crate::ui::gfx::Texture::upload(im.as_raw(), im.width() as i32, im.height() as i32, false, 1.0)
-        });
-        g.image(logo, bx + 12.0, bar_cy - 20.0, 40.0, 40.0, 0.0, rgba(255, 255, 255, 255));
-        t.draw(g, "Octane", bx + 62.0, bar_cy - 17.0, 28, Weight::Bold, TEXT);
-
-        // 2. Centered floating Liquid Glass tab capsule.
-        let menu = self.menu_items();
-        let here = match self.screen {
-            Screen::Home => Some("Home"),
-            Screen::History => Some("History"),
-            Screen::Favorites => Some("Favorites"),
-            Screen::Following => Some("Following"),
-            Screen::Browse => Some("Browse"),
-            Screen::Search => Some("Search"),
-            _ => None,
-        };
-        let current = match self.screen {
-            Screen::Profile | Screen::Settings => menu.len(),
-            _ => here.and_then(|n| menu.iter().position(|m| *m == n)).unwrap_or(self.menu.min(menu.len() - 1)),
-        };
-        let mut widths = vec![0.0f32; menu.len()];
-        let mut total_w = 16.0;
-        for (i, m) in menu.iter().enumerate() {
-            widths[i] = t.measure(m, 28, Weight::Bold) + 46.0;
-            total_w += widths[i];
-            if i + 1 < menu.len() {
-                total_w += 8.0;
-            }
-        }
-        let cap_h = 74.0;
-        let cap_x = (W - total_w) / 2.0;
-        let cap_y = bar_cy - cap_h / 2.0;
-        let cap_k = if self.in_menu { 1.15 } else { 0.88 };
-        glass::lglass_liquid(g, btex, cap_x, cap_y, total_w, cap_h, cap_h / 2.0, cap_k, 0.08, 0, self.time_s, &acc);
-
-        let mut tab_x = vec![0.0f32; menu.len()];
-        let mut cx = cap_x + 8.0;
-        for i in 0..menu.len() {
-            tab_x[i] = cx;
-            cx += widths[i] + 8.0;
-        }
-
-        // Update smooth sliding liquid pill position + elastic stretch.
-        let active_idx = if self.in_menu && self.menu < menu.len() { self.menu } else { current.min(menu.len() - 1) };
-        let (target_x, target_w) = (tab_x[active_idx], widths[active_idx]);
-        if !self.nav_init {
-            self.nav_px = target_x;
-            self.nav_pw = target_w;
-            self.nav_init = true;
-        } else {
-            let prev_x = self.nav_px;
-            self.nav_px += (target_x - self.nav_px) * 0.24;
-            self.nav_pw += (target_w - self.nav_pw) * 0.24;
-            let vel = (self.nav_px - prev_x).abs();
-            if vel > 0.3 {
-                self.nav_dir = if self.nav_px > prev_x { 1.0 } else { -1.0 };
-                self.nav_stretch = (self.nav_stretch + (vel / 48.0).min(1.0) * 0.45).min(1.0);
-            }
-        }
-
-        // Current tab subtle frosted marker when focus is in content (Stremio Origin app.c line 518).
-        if !self.in_menu && current < menu.len() {
-            let (tx, tw) = (tab_x[current], widths[current]);
-            let (ty, th) = (bar_cy - 29.0, 58.0);
-            g.rrect(tx, ty, tw, th, th / 2.0, rgba(255, 255, 255, 22));
-            g.ring(tx, ty, tw, th, th / 2.0, 1.0, rgba(255, 255, 255, 52));
-        }
-
-        // Sliding elastic Liquid Accent pill when top bar has focus.
-        if self.nav_pill_a > 0.01 {
-            glass::lglass_nav_pill(
-                g,
-                btex,
-                self.nav_px,
-                bar_cy - 30.0,
-                self.nav_pw,
-                60.0,
-                self.nav_stretch,
-                self.nav_dir,
-                self.nav_pill_a,
-                self.time_s,
-                &acc,
-            );
-        }
-
-        // Tab labels (always crisp white on the translucent Liquid Glass pill, matching Stremio Origin).
-        for (i, m) in menu.iter().enumerate() {
-            let focused = self.in_menu && i == self.menu;
-            let is_cur = i == current && !self.in_menu;
-            let col = if focused || is_cur {
-                TEXT
-            } else {
-                rgba(255, 255, 255, 184)
-            };
-            t.draw_centered(g, m, tab_x[i] + widths[i] / 2.0, bar_cy - 17.0, 28, if focused || is_cur { Weight::Bold } else { Weight::Regular }, col);
-            self.hit(tab_x[i], cap_y, widths[i], cap_h, Hit::Menu(i));
-        }
-
-        // 3. Far-right: Stremio Origin Liquid Glass Clock pill (`23:21`).
-        let clock = local_clock();
-        let clock_w = t.measure(&clock, 28, Weight::Bold) + 46.0;
-        let clock_h = 64.0;
-        let (clk_x, clk_y) = (W - 56.0 - clock_w, bar_cy - clock_h / 2.0);
-        glass::lglass_liquid(g, btex, clk_x, clk_y, clock_w, clock_h, clock_h / 2.0, 0.90, 0.08, 2, self.time_s, &acc);
-        t.draw_centered(g, &clock, clk_x + clock_w / 2.0, bar_cy - 17.0, 28, Weight::Bold, TEXT);
-
-        // 4. Right-of-center (just left of Clock): Liquid Glass Account pill.
-        let label = self.account.clone().unwrap_or_else(|| "Sign In".into());
-        let acc_w = t.measure(&label, 25, Weight::Bold) + 74.0;
-        let acc_h = 64.0;
-        let (ax, ay) = (clk_x - 16.0 - acc_w, bar_cy - acc_h / 2.0);
-        let acc_focused = self.in_menu && self.menu == menu.len();
-        self.hit(ax, ay, acc_w, acc_h, Hit::Menu(menu.len()));
-        if acc_focused {
-            glass::lglass_accent(g, ax, ay, acc_w, acc_h, acc_h / 2.0, 1.0, &acc);
-        } else {
-            glass::lglass_liquid(g, btex, ax, ay, acc_w, acc_h, acc_h / 2.0, 0.92, 0.08, 3, self.time_s, &acc);
-        }
-        let fg = if acc_focused { acc.fg } else { TEXT };
-        glass::draw_user_icon(g, ax + 30.0, bar_cy, 24.0, fg);
-        t.draw(g, &label, ax + 50.0, bar_cy - 15.0, 25, Weight::Bold, fg);
-    }
-
     pub(super) fn card_size(c: &Card) -> (f32, f32) {
         match c.kind {
             Kind::Stream | Kind::Channel | Kind::Video | Kind::Clip => (STREAM_W, STREAM_H),
@@ -313,12 +174,14 @@ impl App {
         match c.kind {
             Kind::Stream => {
                 // Frosted LIVE badge with pulsing red dot.
+                let live_lbl = tr("LIVE");
+                let lw = (t.measure(live_lbl, 17, Weight::Bold) + 46.0).max(74.0);
                 let pulse = 0.5 + 0.5 * sin_f32(self.time_s * 3.0);
-                g.rrect(cx + 12.0, cy + 12.0, 74.0, 30.0, 15.0, rgba(16, 14, 22, 185));
-                g.ring(cx + 12.0, cy + 12.0, 74.0, 30.0, 15.0, 1.0, rgba(255, 255, 255, 42));
+                g.rrect(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, rgba(16, 14, 22, 185));
+                g.ring(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, 1.0, rgba(255, 255, 255, 42));
                 g.circle(cx + 26.0, cy + 27.0, 6.0 + 2.0 * pulse, alpha(LIVE, 0.35 * (1.0 - pulse)));
                 g.circle(cx + 26.0, cy + 27.0, 4.2, LIVE);
-                t.draw(g, "LIVE", cx + 36.0, cy + 16.0, 17, Weight::Bold, TEXT);
+                t.draw(g, live_lbl, cx + 36.0, cy + 16.0, 17, Weight::Bold, TEXT);
 
                 if c.viewers > 0 {
                     let v = catalog::viewers(c.viewers);
@@ -336,7 +199,7 @@ impl App {
             Kind::Channel => {
                 let name = t.fit(if c.title.is_empty() { &c.id } else { &c.title }, 25, Weight::Bold, w);
                 t.draw(g, &name, x, y + h + 16.0, 25, Weight::Bold, if focused { acc.acc2 } else { TEXT });
-                let line = t.fit(if c.subtitle.is_empty() { "Offline" } else { &c.subtitle }, 21, Weight::Regular, w);
+                let line = t.fit(if c.subtitle.is_empty() { tr("Offline") } else { &c.subtitle }, 21, Weight::Regular, w);
                 t.draw(g, &line, x, y + h + 49.0, 21, Weight::Regular, MUTED);
             }
             Kind::Fav => {}
@@ -351,7 +214,7 @@ impl App {
                 g.rrect(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, rgba(16, 14, 22, 185));
                 g.ring(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, 1.0, rgba(255, 255, 255, 42));
                 t.draw(g, &len, cx + 23.0, cy + 16.0, 17, Weight::Bold, TEXT);
-                let v = format!("{} views", catalog::count(c.viewers));
+                let v = trf("{0} views", &[&catalog::count(c.viewers)]);
                 let vw = t.measure(&v, 18, Weight::Bold) + 22.0;
                 g.rrect(cx + 12.0, cy + ch - 40.0, vw, 28.0, 14.0, rgba(14, 13, 22, 180));
                 t.draw(g, &v, cx + 23.0, cy + ch - 36.0, 18, Weight::Bold, TEXT);
@@ -376,16 +239,18 @@ impl App {
         match c.kind {
             Kind::Stream => {
                 // Sleek frosted LIVE pill + viewers pill on top row.
+                let live_lbl = tr("LIVE");
+                let lw = (t.measure(live_lbl, 19, Weight::Bold) + 44.0).max(86.0);
                 let pulse = 0.5 + 0.5 * sin_f32(self.time_s * 3.0);
-                g.rrect(LEFT, y0, 86.0, 34.0, 17.0, rgba(20, 18, 28, 190));
-                g.ring(LEFT, y0, 86.0, 34.0, 17.0, 1.0, rgba(255, 255, 255, 50));
+                g.rrect(LEFT, y0, lw, 34.0, 17.0, rgba(20, 18, 28, 190));
+                g.ring(LEFT, y0, lw, 34.0, 17.0, 1.0, rgba(255, 255, 255, 50));
                 g.circle(LEFT + 17.0, y0 + 17.0, 7.0 + 2.5 * pulse, alpha(LIVE, 0.35 * (1.0 - pulse)));
                 g.circle(LEFT + 17.0, y0 + 17.0, 4.5, LIVE);
-                t.draw(g, "LIVE", LEFT + 30.0, y0 + 6.0, 19, Weight::Bold, TEXT);
+                t.draw(g, live_lbl, LEFT + 30.0, y0 + 6.0, 19, Weight::Bold, TEXT);
 
                 if !c.subtitle.is_empty() {
                     let gw = t.measure(&c.subtitle, 19, Weight::Bold) + 28.0;
-                    let gx = LEFT + 98.0;
+                    let gx = LEFT + lw + 12.0;
                     g.rrect(gx, y0, gw, 34.0, 17.0, alpha(acc.acc, 0.28));
                     g.ring(gx, y0, gw, 34.0, 17.0, 1.0, alpha(acc.acc2, 0.65));
                     t.draw(g, &c.subtitle, gx + 14.0, y0 + 6.0, 19, Weight::Bold, TEXT);
@@ -410,7 +275,7 @@ impl App {
                 }
             }
             Kind::Category => {
-                let tag = "CATEGORY";
+                let tag = tr("CATEGORY");
                 let tw = t.measure(tag, 18, Weight::Bold) + 28.0;
                 g.rrect(LEFT, y0, tw, 32.0, 16.0, alpha(acc.acc, 0.30));
                 g.ring(LEFT, y0, tw, 32.0, 16.0, 1.0, alpha(acc.acc2, 0.65));
@@ -426,9 +291,9 @@ impl App {
             Kind::Channel | Kind::Fav => {
                 t.draw(g, if c.title.is_empty() { &c.id } else { &c.title }, LEFT, y0 + 50.0, 60, Weight::Bold, TEXT);
                 let line = if c.live {
-                    format!("Live now{}", if c.subtitle.is_empty() { String::new() } else { format!("  •  {}", c.subtitle) })
+                    format!("{}{}", tr("Live now"), if c.subtitle.is_empty() { String::new() } else { format!("  •  {}", c.subtitle) })
                 } else if c.subtitle.is_empty() {
-                    "Offline channel".into()
+                    tr("Offline channel").into()
                 } else {
                     c.subtitle.clone()
                 };
@@ -440,7 +305,7 @@ impl App {
                 }
             }
             Kind::Video | Kind::Clip => {
-                let tag = if c.kind == Kind::Clip { "CLIP" } else { "VIDEO" };
+                let tag = if c.kind == Kind::Clip { tr("CLIP") } else { tr("VIDEO") };
                 let tw = t.measure(tag, 18, Weight::Bold) + 28.0;
                 g.rrect(LEFT, y0, tw, 32.0, 16.0, alpha(acc.acc, 0.30));
                 g.ring(LEFT, y0, tw, 32.0, 16.0, 1.0, alpha(acc.acc2, 0.65));
@@ -449,7 +314,7 @@ impl App {
                     t.draw(g, line, LEFT, y0 + 50.0 + i as f32 * 56.0, 44, Weight::Bold, TEXT);
                 }
                 g.circle(LEFT + 5.0, y0 + 192.0, 4.5, acc.acc2);
-                let line = format!("{}  •  {}  •  {} views  •  {}", c.login, catalog::clock(c.length), catalog::count(c.viewers), c.date);
+                let line = trf("{0}  •  {1}  •  {2} views  •  {3}", &[&c.login, &catalog::clock(c.length), &catalog::count(c.viewers), &c.date]);
                 t.draw(g, &line, LEFT + 18.0, y0 + 178.0, 25, Weight::Regular, MUTED);
             }
         }
@@ -482,11 +347,38 @@ impl App {
             let title_col = if frow { TEXT } else { rgba(220, 220, 232, 190) };
             if r.title.starts_with(super::GRID_MARK) {
                 // (a grid's row under its first: no title)
-            } else if frow {
-                g.rrect(LEFT, y - 48.0, 5.0, 26.0, 2.5, acc.acc2);
-                t.draw(g, &r.title, LEFT + 16.0, y - 54.0, 30, Weight::Bold, title_col);
             } else {
-                t.draw(g, &r.title, LEFT, y - 54.0, 30, Weight::Bold, title_col);
+                let title = match r.title.as_str() {
+                    LATEST_TITLE => tr(LATEST_TITLE),
+                    "Live Now" => tr("Live Now"),
+                    "All Favorites" => tr("All Favorites"),
+                    "Continue Watching" => tr("Continue Watching"),
+                    "Recently Watched Channels" => tr("Recently Watched Channels"),
+                    "Today" => tr("Today"),
+                    "Yesterday" => tr("Yesterday"),
+                    "Earlier" => tr("Earlier"),
+                    "Channels" => tr("Channels"),
+                    "Games" => tr("Games"),
+                    "Past Videos" => tr("Past Videos"),
+                    "Live channels you follow" => tr("Live channels you follow"),
+                    "Live channels we think you'll like" => tr("Live channels we think you'll like"),
+                    "Categories we think you'll like" => tr("Categories we think you'll like"),
+                    "Live Followed Channels" => tr("Live Followed Channels"),
+                    "Followed Offline Channels" => tr("Followed Offline Channels"),
+                    "Past Broadcasts" => tr("Past Broadcasts"),
+                    "Recent Broadcasts" => tr("Recent Broadcasts"),
+                    "Highlights" => tr("Highlights"),
+                    "Uploads" => tr("Uploads"),
+                    "Clips" => tr("Clips"),
+                    "Popular Clips" => tr("Popular Clips"),
+                    other => other,
+                };
+                if frow {
+                    g.rrect(LEFT, y - 48.0, 5.0, 26.0, 2.5, acc.acc2);
+                    t.draw(g, title, LEFT + 16.0, y - 54.0, 30, Weight::Bold, title_col);
+                } else {
+                    t.draw(g, title, LEFT, y - 54.0, 30, Weight::Bold, title_col);
+                }
             }
             let col = rows.col[ri];
             let (w, h) = r.cards.first().map(Self::card_size).unwrap_or((STREAM_W, STREAM_H));
@@ -536,7 +428,7 @@ impl App {
         if self.home.rows.is_empty() && self.failed_shown() {
             self.draw_failed(g, t, 520.0);
         } else if self.home.rows.is_empty() {
-            let msg = if self.loading { "Loading…".to_string() } else { self.error.clone().unwrap_or_else(|| "Nothing to show".into()) };
+            let msg = if self.loading { tr("Loading…").to_string() } else { self.error.clone().unwrap_or_else(|| tr("Nothing to show").into()) };
             t.draw_centered(g, &msg, W / 2.0, 600.0, 32, Weight::Regular, MUTED);
         } else {
             self.draw_rows(g, t, img, &self.home, !self.in_menu, 558.0, 466.0);
@@ -554,10 +446,10 @@ impl App {
             if self.failed_shown() {
                 self.draw_failed(g, t, 520.0);
             } else if self.loading {
-                t.draw_centered(g, "Loading…", W / 2.0, 600.0, 32, Weight::Regular, MUTED);
+                t.draw_centered(g, tr("Loading…"), W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
-                t.draw_centered(g, "Follow your favorites!", W / 2.0, 520.0, 44, Weight::Bold, TEXT);
-                t.draw_centered(g, "They'll show up here for easy access!", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
+                t.draw_centered(g, tr("Follow your favorites!"), W / 2.0, 520.0, 44, Weight::Bold, TEXT);
+                t.draw_centered(g, tr("They'll show up here for easy access!"), W / 2.0, 590.0, 28, Weight::Regular, MUTED);
             }
         } else {
             self.draw_rows(g, t, img, &self.following, !self.in_menu, 558.0, 466.0);
@@ -574,10 +466,10 @@ impl App {
         }
         if self.fav_rows.rows.is_empty() {
             if !self.favs.is_empty() && !self.fav_answered {
-                t.draw_centered(g, "Loading…", W / 2.0, 600.0, 32, Weight::Regular, MUTED);
+                t.draw_centered(g, tr("Loading…"), W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
-                t.draw_centered(g, "No favorites yet", W / 2.0, 520.0, 44, Weight::Bold, TEXT);
-                t.draw_centered(g, "Hold OK on a channel, or use the star on its page.", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
+                t.draw_centered(g, tr("No favorites yet"), W / 2.0, 520.0, 44, Weight::Bold, TEXT);
+                t.draw_centered(g, tr("Hold OK on a channel, or use the star on its page."), W / 2.0, 590.0, 28, Weight::Regular, MUTED);
             }
         } else {
             self.draw_rows(g, t, img, &self.fav_rows, !self.in_menu, 558.0, 466.0);
@@ -592,8 +484,8 @@ impl App {
             self.draw_hero_text(g, t, &c, 152.0);
         }
         if self.hist_rows.rows.is_empty() {
-            t.draw_centered(g, "Nothing watched yet", W / 2.0, 520.0, 44, Weight::Bold, TEXT);
-            t.draw_centered(g, "Streams and past broadcasts you watch show here, newest first.", W / 2.0, 590.0, 28, Weight::Regular, MUTED);
+            t.draw_centered(g, tr("Nothing watched yet"), W / 2.0, 520.0, 44, Weight::Bold, TEXT);
+            t.draw_centered(g, tr("Streams and past broadcasts you watch show here, newest first."), W / 2.0, 590.0, 28, Weight::Regular, MUTED);
         } else {
             self.draw_rows(g, t, img, &self.hist_rows, !self.in_menu, 558.0, 466.0);
         }
@@ -617,9 +509,10 @@ impl App {
         }
         if c.live {
             g.ring_out(cx, cy, d, d, r, 4.0, LIVE);
-            let lw = t.measure("LIVE", 17, Weight::Bold) + 24.0;
+            let live_lbl = tr("LIVE");
+            let lw = t.measure(live_lbl, 17, Weight::Bold) + 24.0;
             g.rrect(cx + (d - lw) / 2.0, cy + d - 18.0, lw, 30.0, 8.0, LIVE);
-            t.draw_centered(g, "LIVE", cx + d / 2.0, cy + d - 14.0, 17, Weight::Bold, TEXT);
+            t.draw_centered(g, live_lbl, cx + d / 2.0, cy + d - 14.0, 17, Weight::Bold, TEXT);
         } else {
             g.ring(cx, cy, d, d, r, 1.5, rgba(255, 255, 255, 40));
         }
@@ -652,7 +545,7 @@ impl App {
                 self.draw_failed(g, t, 480.0);
                 return;
             }
-            t.draw_centered(g, if self.loading { "Loading…" } else { "Nothing to show" }, W / 2.0, 500.0, 32, Weight::Regular, MUTED);
+            t.draw_centered(g, if self.loading { tr("Loading…") } else { tr("Nothing to show") }, W / 2.0, 500.0, 32, Weight::Regular, MUTED);
             return;
         }
         let step = 414.0;
@@ -693,18 +586,18 @@ impl App {
 
         // Floating glass Back pill + Category heading.
         glass::lglass_liquid(g, btex, 56.0, 34.0, 152.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-        t.draw_centered(g, "‹  Back", 56.0 + 76.0, 46.0, 24, Weight::Bold, TEXT);
+        t.draw_centered(g, tr("‹  Back"), 56.0 + 76.0, 46.0, 24, Weight::Bold, TEXT);
 
         t.draw(g, &self.cat_name, LEFT, 108.0, 52, Weight::Bold, TEXT);
         g.circle(LEFT + 5.0, 186.0, 4.5, acc.acc2);
-        t.draw(g, "Live channels", LEFT + 18.0, 172.0, 25, Weight::Bold, MUTED);
+        t.draw(g, tr("Live channels"), LEFT + 18.0, 172.0, 25, Weight::Bold, MUTED);
 
         if self.cat_cards.is_empty() && self.failed_shown() {
             self.draw_failed(g, t, 500.0);
             return;
         }
         if self.cat_cards.is_empty() {
-            t.draw_centered(g, if self.loading { "Loading…" } else { "No live channels" }, W / 2.0, 540.0, 32, Weight::Regular, MUTED);
+            t.draw_centered(g, if self.loading { tr("Loading…") } else { tr("No live channels") }, W / 2.0, 540.0, 32, Weight::Regular, MUTED);
             return;
         }
         g.clip_push(0.0, 212.0, W, H - 212.0);
@@ -747,9 +640,10 @@ impl App {
         }
         g.ring(px, py, pw, ph, 18.0, 1.5, rgba(255, 255, 255, 45));
         if let Some(s) = &c.live {
-            let lw = t.measure("LIVE", 20, Weight::Bold) + 24.0;
+            let live_lbl = tr("LIVE");
+            let lw = t.measure(live_lbl, 20, Weight::Bold) + 24.0;
             g.rrect(px + 14.0, py + 14.0, lw, 32.0, 6.0, LIVE);
-            t.draw(g, "LIVE", px + 26.0, py + 18.0, 20, Weight::Bold, TEXT);
+            t.draw(g, live_lbl, px + 26.0, py + 18.0, 20, Weight::Bold, TEXT);
             let v = catalog::viewers(s.viewers);
             let vw = t.measure(&v, 20, Weight::Bold) + 24.0;
             g.rrect(px + 14.0, py + ph - 46.0, vw, 32.0, 6.0, rgba(0, 0, 0, 170));
@@ -767,7 +661,7 @@ impl App {
         if up > 0.5 {
             if let Some(c) = &self.channel {
                 glass::lglass_liquid(g, btex, 56.0, 34.0, 174.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-                t.draw_centered(g, "‹  Go Back", 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
+                t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
                 if let Some(tex) = img.get(&c.avatar) {
                     g.image(tex, LEFT, 120.0, 88.0, 88.0, 44.0, 0xffffffff);
                 }
@@ -789,14 +683,14 @@ impl App {
         }
 
         glass::lglass_liquid(g, btex, 56.0, 34.0, 174.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-        t.draw_centered(g, "‹  Go Back", 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
+        t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
 
         let Some(c) = &self.channel else {
             if self.failed_shown() {
                 self.draw_failed(g, t, 460.0);
                 return;
             }
-            t.draw_centered(g, "Loading…", W / 2.0, 500.0, 32, Weight::Regular, MUTED);
+            t.draw_centered(g, tr("Loading…"), W / 2.0, 500.0, 32, Weight::Regular, MUTED);
             return;
         };
 
@@ -812,7 +706,7 @@ impl App {
         g.ring_out(ax, ay, d, d, d / 2.0, 3.0, alpha(acc.acc2, 0.85));
 
         let x = ax + d + 48.0;
-        let (status, is_live) = if c.live.is_some() { ("LIVE NOW", true) } else { ("OFFLINE", false) };
+        let (status, is_live) = if c.live.is_some() { (tr("LIVE NOW"), true) } else { (tr("OFFLINE"), false) };
         let sw = t.measure(status, 20, Weight::Bold) + if is_live { 44.0 } else { 30.0 };
         g.rrect(x, ay, sw, 34.0, 17.0, if is_live { rgba(22, 16, 26, 200) } else { rgba(255, 255, 255, 22) });
         g.ring(x, ay, sw, 34.0, 17.0, 1.0, rgba(255, 255, 255, 50));
@@ -826,12 +720,12 @@ impl App {
         }
 
         t.draw(g, &c.display_name, x, ay + 48.0, 56, Weight::Bold, TEXT);
-        let fol = format!("{} followers", catalog::viewers(c.followers).trim_end_matches(" viewers").trim_end_matches(" viewer"));
+        let fol = trf("{0} followers", &[&catalog::count(c.followers)]);
         g.circle(x + 5.0, ay + 136.0, 4.5, acc.acc2);
         t.draw(g, &fol, x + 18.0, ay + 122.0, 26, Weight::Regular, MUTED);
 
         if !c.description.is_empty() {
-            t.draw(g, &format!("About {}:", c.display_name), ax, ay + 268.0, 26, Weight::Bold, TEXT);
+            t.draw(g, &trf("About {0}:", &[&c.display_name]), ax, ay + 268.0, 26, Weight::Bold, TEXT);
             for (i, line) in t.wrap(&c.description, 24, Weight::Regular, 980.0, 4).iter().enumerate() {
                 t.draw(g, line, ax, ay + 308.0 + i as f32 * 34.0, 24, Weight::Regular, MUTED);
             }
@@ -843,14 +737,14 @@ impl App {
         // The buttons: Follow (signed in) and Watch, the focused one lit.
         let btns = self.ch_buttons();
         let fi = self.ch_btn.min(btns.len() - 1);
-        let fav_label = if self.favs.contains(&c.id) { "★  Favorited" } else { "☆  Favorite" };
-        let follow_label = if c.followed == Some(true) { "Unfollow" } else { "Follow" };
+        let fav_label = if self.favs.contains(&c.id) { tr("★  Favorited") } else { tr("☆  Favorite") };
+        let follow_label = if c.followed == Some(true) { tr("Unfollow") } else { tr("Follow") };
         let fav_x = if btns.contains(&ChBtn::Follow) { x + t.measure(follow_label, 27, Weight::Bold) + 72.0 + 20.0 } else { x };
         for (i, b) in btns.iter().enumerate() {
             let (label, bx, by) = match b {
                 ChBtn::Follow => (follow_label, x, ay + 176.0),
                 ChBtn::Favorite => (fav_label, fav_x, ay + 176.0),
-                ChBtn::Watch => (if c.live.is_some() { "Watch Live" } else { "Watch Latest Video" }, px, py + ph + 28.0),
+                ChBtn::Watch => (if c.live.is_some() { tr("Watch Live") } else { tr("Watch Latest Video") }, px, py + ph + 28.0),
             };
             let w = t.measure(label, 27, Weight::Bold) + 72.0;
             self.hit(bx, by, w, 66.0, Hit::ChBtn(i));
@@ -880,16 +774,16 @@ impl App {
         self.orbs.draw(g, 1.05, &acc);
 
         glass::lglass_liquid(g, btex, 56.0, 34.0, 152.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-        t.draw_centered(g, "‹  Back", 56.0 + 76.0, 46.0, 24, Weight::Bold, TEXT);
+        t.draw_centered(g, tr("‹  Back"), 56.0 + 76.0, 46.0, 24, Weight::Bold, TEXT);
 
         // Left frosted glass welcome + code card.
         glass::lglass_liquid(g, btex, 96.0, 160.0, 920.0, 760.0, 32.0, 0.96, 0.42, 0, self.time_s, &acc);
-        t.draw(g, "Join the Twitch community!", 156.0, 224.0, 50, Weight::Bold, TEXT);
-        t.draw(g, "Scan the QR code with your phone, or enter the code below:", 156.0, 304.0, 26, Weight::Regular, MUTED);
+        t.draw(g, tr("Join the Twitch community!"), 156.0, 224.0, 50, Weight::Bold, TEXT);
+        t.draw(g, tr("Scan the QR code with your phone, or enter the code below:"), 156.0, 304.0, 26, Weight::Regular, MUTED);
 
         match &self.sign_code {
             Some((code, uri, qr)) => {
-                t.draw(g, &format!("Go to {uri}"), 156.0, 460.0, 28, Weight::Bold, acc.acc2);
+                t.draw(g, &trf("Go to {0}", &[uri]), 156.0, 460.0, 28, Weight::Bold, acc.acc2);
                 glass::lglass_shell(g, 156.0, 520.0, 780.0, 160.0, 24.0, rgba(14, 12, 22, 170), 1.0, &acc, 0.25);
                 t.draw_centered(g, code, 156.0 + 390.0, 548.0, 92, Weight::Bold, TEXT);
 
@@ -910,7 +804,7 @@ impl App {
                 }
             }
             None => {
-                let msg = self.sign_error.clone().map(|e| format!("Could not get a code: {e}")).unwrap_or_else(|| "Requesting code…".into());
+                let msg = self.sign_error.clone().map(|e| trf("Could not get a code: {0}", &[&e])).unwrap_or_else(|| tr("Requesting code…").into());
                 let msg = t.fit(&msg, 28, Weight::Regular, 800.0);
                 t.draw(g, &msg, 156.0, 560.0, 28, Weight::Regular, MUTED);
             }
@@ -922,12 +816,12 @@ impl App {
         let btex = self.glass_bg.tex_id();
         self.orbs.draw(g, 0.95, &acc);
 
-        t.draw(g, "Your Profile", LEFT, 176.0, 52, Weight::Bold, TEXT);
+        t.draw(g, tr("Your Profile"), LEFT, 176.0, 52, Weight::Bold, TEXT);
         if let Some(a) = &self.account {
             g.circle(LEFT + 6.0, 266.0, 5.0, acc.acc2);
-            t.draw(g, &format!("Signed in as {a}"), LEFT + 22.0, 250.0, 28, Weight::Regular, MUTED);
+            t.draw(g, &trf("Signed in as {0}", &[a]), LEFT + 22.0, 250.0, 28, Weight::Regular, MUTED);
         }
-        for (i, label) in ["Sign Out", "Go back"].iter().enumerate() {
+        for (i, label) in [tr("Sign Out"), tr("Go back")].iter().enumerate() {
             let y = 340.0 + i as f32 * 124.0;
             self.hit(LEFT, y, 760.0, 96.0, Hit::Profile(i));
             let focused = !self.in_menu && self.prof_focus == i;

@@ -20,6 +20,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use ot_core::chat::{ChatClient, ClientEvent};
 use ot_core::chatmsg::{ChatEvent, ChatMessage, Segment};
+use ot_core::i18n::tr;
 
 const PAD: f32 = 20.0;
 const PX: i32 = 22;
@@ -263,7 +264,7 @@ impl ChatPanel {
         let (st, ch) = (stop.clone(), login.to_string());
         let want = Arc::new(AtomicBool::new(false));
         let mut asker = AvatarAsker::new(want.clone());
-        let _ = tx.send(Up::Line(Line::system(WELCOME)));
+        let _ = tx.send(Up::Line(Line::system(tr(WELCOME))));
         if let Err(e) = std::thread::Builder::new()
             .name("ot-chat".into())
             .spawn(move || {
@@ -295,7 +296,7 @@ impl ChatPanel {
                             Ok(()) => Line { login: me.clone(), name: format!("{me}:"), color: rgba(191, 148, 255, 255), parts: parts_of(&[Segment::Text(text)], None), system: false, ..Line::system("") },
                             Err(e) => {
                                 crate::log(&format!("chat: send: {e:#}"));
-                                Line::system("Your message could not be sent.")
+                                Line::system(tr("Your message could not be sent."))
                             }
                         };
                         let _ = tx.send(Up::Line(line));
@@ -898,7 +899,7 @@ impl ChatPanel {
                 let (top, bottom) = if column {
                     let edge = if p.x > 0.0 { p.x } else { p.x + p.w - 1.0 };
                     g.rect(edge, p.y, 1.0, p.h, rgba(255, 255, 255, 26));
-                    t.draw(g, "STREAM CHAT", p.x + PAD, p.y + 24.0, 20, Weight::Bold, rgba(173, 173, 184, 255));
+                    t.draw(g, tr("STREAM CHAT"), p.x + PAD, p.y + 24.0, 20, Weight::Bold, rgba(173, 173, 184, 255));
                     (p.y + 70.0, p.y + p.h - 24.0)
                 } else {
                     (p.y + m.pad * 0.6, p.y + p.h - m.pad * 0.6)

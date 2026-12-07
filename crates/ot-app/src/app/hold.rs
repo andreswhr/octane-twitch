@@ -26,14 +26,14 @@ pub(super) enum Choice {
 const ORDER: [Choice; 6] = [Choice::Add, Choice::Remove, Choice::Channel, Choice::Move, Choice::Front, Choice::Forget];
 
 fn label(c: Choice) -> &'static str {
-    match c {
+    tr(match c {
         Choice::Add => "Add to Favorites",
         Choice::Remove => "Remove from Favorites",
         Choice::Channel => "Go to channel",
         Choice::Move => "Move",
         Choice::Front => "Move to the front",
         Choice::Forget => "Remove from History",
-    }
+    })
 }
 
 const MOVE_HINT: &str = "Left and Right to move \u{b7} OK to place \u{b7} Back to cancel";
@@ -235,11 +235,12 @@ impl App {
     pub(super) fn set_favorite(&mut self, f: favcore::Favorite, on: bool) {
         if !on {
             self.favs.remove(&f.id);
-            self.toast("Removed from Favorites");
+            self.toast(tr("Removed from Favorites"));
         } else if self.favs.add(f) {
-            self.toast("Added to Favorites");
+            self.toast(tr("Added to Favorites"));
         } else {
-            self.toast(&format!("Favorites is full ({}). Remove a channel to add another.", favcore::MAX_FAVORITES));
+            let max = favcore::MAX_FAVORITES.to_string();
+            self.toast(&trf("Favorites is full ({0}). Remove a channel to add another.", &[&max]));
             return;
         }
         let _ = self.favs.save(&self.data_dir);
@@ -319,10 +320,11 @@ impl App {
     pub(super) fn draw_hold(&self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         if self.hold.moving.is_some() {
-            let w = t.measure(MOVE_HINT, 25, Weight::Bold) + 64.0;
+            let hint = tr(MOVE_HINT);
+            let w = t.measure(hint, 25, Weight::Bold) + 64.0;
             let (x, y) = ((W - w) / 2.0, 118.0);
             glass::lglass_liquid(g, self.glass_bg.tex_id(), x, y, w, 58.0, 29.0, 1.05, 0.25, 3, self.time_s, &acc);
-            t.draw_centered(g, MOVE_HINT, W / 2.0, y + 14.0, 25, Weight::Bold, TEXT);
+            t.draw_centered(g, hint, W / 2.0, y + 14.0, 25, Weight::Bold, TEXT);
             return;
         }
         let Some(m) = &self.hold.menu else { return };

@@ -8,12 +8,13 @@
 use crate::catalog::{self, Ask, Card, Catalog, Kind, Msg, Row};
 use crate::chat::{ChatPanel, Look};
 use crate::chatlayout::Rect;
-use crate::prefs::{Prefs, QualityPref, StartPage};
+use crate::prefs::{Language, Prefs, QualityPref, StartPage};
 use crate::watch::Watch;
 use crate::player::{Phase, Player};
 use crate::signin::{self, SignIn};
 use crate::ui::gfx::{alpha, rgba, Color, Gfx, H, W};
 use crate::ui::glass::{self, GlassBackdrop};
+use crate::ui::icons::{Icon, Icons};
 use crate::ui::images::Images;
 use crate::ui::orbs::{OrbPush, Orbs};
 use crate::ui::palette::{col_mix, sin_f32, Accent, AccentTheme};
@@ -21,19 +22,24 @@ use crate::ui::text::{Text, Weight};
 use std::time::{Duration, Instant};
 use ot_core::browse::{ChannelInfo, SuggestKind, Suggestion};
 use ot_core::gate::{self, Failure, GateInfo};
+use ot_core::i18n::{self, tr, trf, Lang};
 use ot_core::vodplay::{self, ResumeEntry, SeekTrack};
 use ot_core::favorites::{self as favcore, FavoriteState, FavoritesList, FeedCache, LatestFeed};
 use ot_core::history::{self as hist, HistoryAnswer, WatchHistory};
 use crate::prefs::HistoryMode;
 use std::collections::HashMap;
 
+mod draw_menu;
 mod draw_player;
 mod draw_screens;
 mod hold;
 mod hooks;
+mod keys;
 mod library;
+mod overlay;
 mod pager;
 mod player;
+mod pointer;
 mod preview;
 mod rest;
 mod rewind;
@@ -147,6 +153,7 @@ enum Set {
     Profile,
     StartPage,
     Accent,
+    Language,
     Mature,
     Quality,
     AdsNotice,
@@ -163,10 +170,11 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 18] = [
+const SETTINGS: [Set; 19] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
+    Set::Language,
     Set::WatchHistory,
     Set::ClearHistory,
     Set::Mature,
@@ -272,17 +280,21 @@ enum Hit {
     ChBtn(usize),
     Prompt(usize),
     Profile(usize),
-    Ov(usize),
+    Ov(OvBtn),
     Quality(usize),
     Setting(usize),
     /// The player's avatar.
     PlAvatar,
+    /// The player's seek bar.
+    Track,
     /// Try Again under a list that could not be had.
     Retry,
     /// The offer to skip a past broadcast's muted stretch.
     SkipMuted,
     /// A choice of the channel's menu (OK held on a tile).
     Hold(usize),
+    /// Home's circular refresh button beside the brand pill.
+    Refresh,
     Back,
 }
 
@@ -427,6 +439,11 @@ impl Rows {
 pub struct App {
     /// The Octane mark in the menu's brand pill (made on first draw, once GL is up).
     logo: Option<crate::ui::gfx::Texture>,
+    icons: Icons,
+    sys_lang: Lang,
+    menu_refresh: bool,
+    home_keep: bool,
+    ov_drawn: std::cell::Cell<bool>,
     screen: Screen,
     home: Rows,
     loading: bool,
@@ -622,6 +639,11 @@ impl App {
         let recent = std::fs::read_to_string(data_dir.join("recent.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         App {
             logo: None,
+            icons: Icons::default(),
+            sys_lang: Lang::En,
+            menu_refresh: false,
+            home_keep: false,
+            ov_drawn: std::cell::Cell::new(false),
             screen: Screen::Home,
             home: Rows::default(),
             loading: true,
@@ -760,10 +782,11 @@ impl App {
     #[cfg(feature = "test-hooks")]
     pub fn focus_state(&self) -> String {
         format!(
-            "screen {} in_menu {} menu {} home_row {} home_col {:?} browse {} kb {:?} sfocus {} text '{}'",
+            "screen {} in_menu {} menu {} refresh {} home_row {} home_col {:?} browse {} kb {:?} sfocus {} text '{}'",
             self.screen_name(),
             self.in_menu,
             self.menu,
+            self.menu_refresh,
             self.home.row,
             self.home.col.get(self.home.row),
             self.browse_focus,
@@ -805,7 +828,11 @@ impl App {
             Msg::Update(r) => self.on_update(r),
             Msg::Home(rows) => {
                 self.list_answered();
-                self.home.set(rows);
+                if std::mem::take(&mut self.home_keep) {
+                    self.home.keep(rows);
+                } else {
+                    self.home.set(rows);
+                }
                 self.loading = false;
                 self.error = None;
             }
@@ -889,7 +916,7 @@ impl App {
                 if self.pl_follow.as_ref().is_some_and(|(l, _)| l.eq_ignore_ascii_case(&login)) {
                     self.pl_follow = Some((login.clone(), on));
                 }
-                self.toast(&if on { format!("You are now following {login}") } else { format!("You unfollowed {login}") });
+                self.toast(&if on { trf("You are now following {0}", &[&login]) } else { trf("You unfollowed {0}", &[&login]) });
             }
             Msg::Variants(id, vs) => {
                 if let Some(p) = self.preview.as_mut().filter(|p| !p.live && p.key == id) {
@@ -910,9 +937,9 @@ impl App {
                 }
             }
             Msg::AddFavorite(Some(f)) => self.set_favorite(f, true),
-            Msg::AddFavorite(None) => self.toast("Failed to add to Favorites. Please try again."),
-            Msg::NotInterestedFailed => self.toast("Failed to remove interest. Please try again."),
-            Msg::FollowFailed(on) => self.toast(if on { "Failed to follow. Please try again." } else { "Failed to unfollow. Please try again." }),
+            Msg::AddFavorite(None) => self.toast(tr("Failed to add to Favorites. Please try again.")),
+            Msg::NotInterestedFailed => self.toast(tr("Failed to remove interest. Please try again.")),
+            Msg::FollowFailed(on) => self.toast(if on { tr("Failed to follow. Please try again.") } else { tr("Failed to unfollow. Please try again.") }),
             Msg::IsFollowing(login, on) => {
                 if let Some(on) = on.filter(|_| self.play_login().eq_ignore_ascii_case(&login)) {
                     self.pl_follow = Some((login, on));
@@ -985,6 +1012,7 @@ impl App {
                 self.error = Some(e);
                 self.loading = false;
                 self.searching = false;
+                self.home_keep = false;
             }
         }
     }
@@ -1084,10 +1112,21 @@ impl App {
         }
     }
 
+    pub(super) fn refresh_home(&mut self, catalog: &Catalog) {
+        if self.loading {
+            return;
+        }
+        self.loading = true;
+        self.home_keep = true;
+        catalog.ask(Ask::Home);
+    }
+
     fn go(&mut self, i: usize, catalog: &Catalog) {
         let prev = self.menu;
         self.menu = i;
         self.in_menu = false;
+        self.menu_refresh = false;
+        self.home_keep = false;
         self.orbs.push(if i >= prev { OrbPush::TabRight } else { OrbPush::TabLeft }, 0.85);
         let menu = self.menu_items();
         if i == menu.len() {
@@ -1114,7 +1153,7 @@ impl App {
             "Following" => {
                 if self.account.is_none() {
                     self.menu = prev;
-                    self.toast("Sign in to see the channels you follow");
+                    self.toast(tr("Sign in to see the channels you follow"));
                     return;
                 }
                 self.screen = Screen::Following;
@@ -1141,408 +1180,19 @@ impl App {
         self.hits.borrow_mut().push((x, y, w, h, what));
     }
 
-    /// The Magic Remote (Stremio Origin app.c app_pointer_*): moving puts the focus on what is under the pointer,
-    /// a click is OK on it; while playing a click is OK (the overlay's buttons are pressed where they are).
-    pub fn pointer(&mut self, x: f32, y: f32, click: bool, player: &mut Player, catalog: &Catalog) {
-        self.pointer_on = true;
-        let hit = self.hits.borrow().iter().rev().find(|h| x >= h.0 && x < h.0 + h.2 && y >= h.1 && y < h.1 + h.3).map(|h| h.4);
-        // The channel's menu takes the pointer while open; a favorite being moved goes by the keys only.
-        if self.hold.menu.is_some() {
-            self.hold_pointer(hit, click, player, catalog);
-            return;
-        }
-        if self.hold.moving.is_some() {
-            return;
-        }
-        // Chat Settings: its rows (a click is OK on one: the next value, Move and resize starts).
-        if self.screen == Screen::ChatSettings {
-            let on = self.chatset.as_mut().is_some_and(|cs| cs.point(x, y));
-            if on && click {
-                self.key(Key::Ok, player, catalog);
-            }
-            return;
-        }
-        if self.screen == Screen::Player {
-            let shown = Instant::now() < self.overlay_until;
-            self.show_overlay();
-            match hit {
-                Some(Hit::Ov(i)) if shown && self.unf_box.is_none() => {
-                    if let Some(b) = self.ov_buttons().get(i) {
-                        self.ov_btn = *b;
-                        self.ov_btn_set = true;
-                        self.pl_focus = PlFocus::Btn;
-                    }
-                    if click {
-                        self.key(Key::Ok, player, catalog);
-                    }
-                }
-                Some(Hit::PlAvatar) if shown && self.unf_box.is_none() => {
-                    self.pl_focus = PlFocus::Avatar;
-                    if click {
-                        self.key(Key::Ok, player, catalog);
-                    }
-                }
-                Some(Hit::Quality(i)) if shown && self.qmenu.is_some() => {
-                    self.qmenu = Some(i);
-                    if click {
-                        self.key(Key::Ok, player, catalog);
-                    }
-                }
-                Some(Hit::Back) if click && shown => self.leave_player(player),
-                Some(Hit::SkipMuted) if click && !shown => {
-                    self.skip_muted(player);
-                    self.overlay_until = Instant::now();
-                }
-                _ if click && self.qmenu.is_some() => self.qmenu = None,
-                _ if click && shown && player.is_vod() => self.key(Key::Ok, player, catalog),
-                _ => {}
-            }
-            self.pointer_on = true;
-            return;
-        }
-        let Some(h) = hit else { return };
-        match h {
-            Hit::Menu(i) => {
-                self.in_menu = true;
-                self.menu = i;
-            }
-            Hit::Card(which, r, c) => {
-                self.in_menu = false;
-                let rows = match which {
-                    0 => &mut self.home,
-                    1 => &mut self.following,
-                    4 => &mut self.fav_rows,
-                    5 => &mut self.hist_rows,
-                    2 => {
-                        self.sfocus = SearchFocus::Results;
-                        &mut self.results
-                    }
-                    _ => {
-                        self.ch_in_rows = true;
-                        &mut self.ch_rows
-                    }
-                };
-                if r < rows.rows.len() && c < rows.rows[r].cards.len() {
-                    rows.row = r;
-                    rows.col[r] = c;
-                }
-            }
-            Hit::Browse(i) => {
-                self.in_menu = false;
-                self.browse_focus = i;
-            }
-            Hit::Cat(i) => self.cat_focus = i,
-            Hit::Key(r, c) => {
-                self.in_menu = false;
-                self.sfocus = SearchFocus::Keyboard;
-                self.kb = (r, c);
-            }
-            Hit::List(i) => {
-                self.in_menu = false;
-                self.sfocus = SearchFocus::List;
-                self.list_focus = i;
-            }
-            Hit::ChBtn(i) => {
-                self.ch_in_rows = false;
-                self.ch_btn = i;
-            }
-            Hit::Prompt(i) => self.prompt.focus = i,
-            Hit::Profile(i) => {
-                self.in_menu = false;
-                self.prof_focus = i;
-            }
-            // (the player's options page has its rows as Settings has)
-            Hit::Setting(i) if self.screen == Screen::Options => self.opt_focus = Some(i),
-            Hit::Setting(i) => {
-                self.in_menu = false;
-                self.set_focus = i;
-            }
-            Hit::Retry => self.in_menu = false,
-            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::SkipMuted | Hit::Hold(_) => {}
-        }
-        if click {
-            let prev = self.screen;
-            self.key(if h == Hit::Back { Key::Back } else { Key::Ok }, player, catalog);
-            if self.screen != prev {
-                self.hits.borrow_mut().clear();
-            }
-            self.pointer_on = true;
-        }
-    }
-
-    /// A wheel turn: rows up or down, as the arrows.
-    pub fn wheel(&mut self, down: bool, player: &mut Player, catalog: &Catalog) {
-        self.key(if down { Key::Down } else { Key::Up }, player, catalog);
-    }
-
-    pub fn key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
-        let prev_screen = self.screen;
-        self.key_inner(k, player, catalog);
-        if self.screen != prev_screen {
-            self.hits.borrow_mut().clear();
-        }
-    }
-
-    fn key_inner(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
-        if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
-            self.pointer_on = false;
-        }
-        self.lift = 0.0;
-        let orb_k = match k {
-            Key::Left | Key::Rewind => OrbPush::Left,
-            Key::Right | Key::FastForward => OrbPush::Right,
-            Key::Up => OrbPush::Up,
-            Key::Down => OrbPush::Down,
-            Key::Ok | Key::Play | Key::Pause | Key::PlayPause => OrbPush::Ok,
-            Key::Back => OrbPush::Back,
-        };
-        self.orbs.push(orb_k, 0.55);
-
-        if self.hold_key(k, player, catalog) {
-            return;
-        }
-        if !self.in_menu && self.failed_key(k, catalog) {
-            return;
-        }
-        if self.in_menu && matches!(self.screen, Screen::Home | Screen::Favorites | Screen::History | Screen::Following | Screen::Browse | Screen::Search | Screen::Profile | Screen::Settings) {
-            match k {
-                Key::Left => self.menu = self.menu.saturating_sub(1),
-                Key::Right => self.menu = (self.menu + 1).min(self.menu_items().len()),
-                Key::Ok => self.go(self.menu, catalog),
-                Key::Down => self.in_menu = false,
-                Key::Back if self.screen != Screen::Home => self.go(0, catalog),
-                Key::Back => self.quit = true,
-                _ => {}
-            }
-            return;
-        }
-        match self.screen {
-            Screen::Home | Screen::Favorites | Screen::History | Screen::Following => self.rows_key(k, player, catalog),
-            Screen::Browse => match k {
-                Key::Ok => {
-                    if let Some(c) = self.browse.get(self.browse_focus).cloned() {
-                        self.open(c, player, catalog);
-                    }
-                }
-                Key::Back => self.in_menu = true,
-                _ => match grid_step(self.browse_focus, self.browse.len(), BROWSE_PER, k) {
-                    Some(f) => self.browse_focus = f,
-                    None if k == Key::Up => self.in_menu = true,
-                    None => {}
-                },
-            },
-            Screen::Search => self.search_key(k, player, catalog),
-            Screen::Category => match k {
-                Key::Ok => {
-                    if let Some(c) = self.cat_cards.get(self.cat_focus).cloned() {
-                        self.open(c, player, catalog);
-                    }
-                }
-                Key::Back => {
-                    self.screen = self.cat_back;
-                    self.loading = false;
-                }
-                _ => {
-                    if let Some(f) = grid_step(self.cat_focus, self.cat_cards.len(), CAT_PER, k) {
-                        self.cat_focus = f;
-                    }
-                }
-            },
-            Screen::Player if player.is_vod() || player.phase == Phase::Loading && self.playing.as_ref().is_some_and(|c| c.kind != Kind::Stream) => {
-                self.vod_key(k, player, catalog)
-            }
-            Screen::Player => self.live_key(k, player, catalog),
-            Screen::Options => self.options_key(k, player),
-            Screen::Qr => {
-                if matches!(k, Key::Back | Key::Ok) {
-                    self.qr_page = None;
-                    self.screen = Screen::Options;
-                }
-            }
-            Screen::NotInterested => match k {
-                Key::Left => self.ni_focus = 0,
-                Key::Right => self.ni_focus = 1,
-                Key::Ok if self.ni_focus == 1 => {
-                    // bolli not-interested.ts: told to Twitch, then Home.
-                    if let Some(c) = &self.pl_channel {
-                        catalog.ask(Ask::NotInterested(c.id.clone()));
-                    }
-                    self.opt_paused = false;
-                    self.keep_position(player);
-                    player.stop();
-                    self.playing = None;
-                    self.go(0, catalog);
-                }
-                Key::Ok | Key::Back => self.screen = Screen::Options,
-                _ => {}
-            },
-            // (an update installing: the installer closes the app; Back leaves it to the Homebrew Channel)
-            Screen::Ended if self.upd.installing => {
-                if k == Key::Back {
-                    self.leave_install();
-                }
-            }
-            Screen::News => self.news_key(k),
-            Screen::Ended => {
-                let n = self.prompt.buttons.len();
-                match k {
-                    Key::Left => self.prompt.focus = self.prompt.focus.saturating_sub(1),
-                    Key::Right => self.prompt.focus = (self.prompt.focus + 1).min(n.saturating_sub(1)),
-                    Key::Ok => {
-                        if let Some(&(_, a)) = self.prompt.buttons.get(self.prompt.focus) {
-                            self.act(a, player, catalog);
-                        }
-                    }
-                    Key::Back => {
-                        // Back answers as the prompt's way out does (Cancel, Go Back, Go to home).
-                        let way = self.prompt.buttons.iter().map(|b| b.1).find(|a| matches!(a, Act::Cancel | Act::Back | Act::Home | Act::ToSettings)).unwrap_or(Act::Home);
-                        self.act(way, player, catalog);
-                    }
-                    _ => {}
-                }
-            }
-            Screen::Channel if self.ch_in_rows => match k {
-                Key::Ok => {
-                    if let Some(c) = self.ch_rows.focused().cloned() {
-                        self.open(c, player, catalog);
-                    }
-                }
-                Key::Back => self.screen = self.ch_back,
-                Key::Up if self.ch_rows.row == 0 => self.ch_in_rows = false,
-                _ => {
-                    self.ch_rows.key(k);
-                }
-            },
-            Screen::Channel => {
-                let btns = self.ch_buttons();
-                self.ch_btn = self.ch_btn.min(btns.len() - 1);
-                match k {
-                    Key::Left => self.ch_btn = self.ch_btn.saturating_sub(1),
-                    Key::Right => self.ch_btn = (self.ch_btn + 1).min(btns.len() - 1),
-                    Key::Down if !self.ch_rows.rows.is_empty() => self.ch_in_rows = true,
-                    Key::Ok => match btns[self.ch_btn] {
-                        ChBtn::Follow => {
-                            let (name, followed) = self.channel.as_ref().map(|c| (c.display_name.clone(), c.followed == Some(true))).unwrap_or_default();
-                            if followed {
-                                // bolli follow.ts: a followed channel asks first.
-                                self.show_prompt(
-                                    &format!("Unfollow {name}?"),
-                                    UNFOLLOW_TEXT,
-                                    vec![("No, cancel".into(), Act::Cancel), ("Yes, unfollow".into(), Act::Unfollow)],
-                                );
-                            } else {
-                                catalog.ask(Ask::Follow(self.ch_login.clone(), true));
-                            }
-                        }
-                        ChBtn::Favorite => self.toggle_favorite(),
-                        ChBtn::Watch => {
-                            if self.take_preview(player, catalog) {
-                                // (the box's playback goes on full screen)
-                            } else if let Some(s) = self.channel.as_ref().and_then(|c| c.live.clone()) {
-                                let card = catalog::stream_card(&s);
-                                self.back_to = Screen::Channel;
-                                self.preview = None;
-                                self.play_live(&card.id, player, catalog);
-                                self.playing = Some(card);
-                                self.screen = Screen::Player;
-                                self.start_overlay();
-                            } else if let Some(c) = self.ch_latest.clone() {
-                                self.back_to = Screen::Channel;
-                                self.play_card(c, player, catalog);
-                            } else {
-                                self.toast("This channel has no videos");
-                            }
-                        }
-                    },
-                    Key::Back => self.screen = self.ch_back,
-                    _ => {}
-                }
-            }
-            Screen::SignIn => {
-                if k == Key::Back {
-                    self.signin = None;
-                    self.go(0, catalog);
-                }
-            }
-            Screen::Settings => {
-                let n = SETTINGS.len();
-                match k {
-                    Key::Up if self.set_focus == 0 => self.in_menu = true,
-                    Key::Up => self.set_focus -= 1,
-                    Key::Down => self.set_focus = (self.set_focus + 1).min(n - 1),
-                    Key::Back => self.go(0, catalog),
-                    Key::Left | Key::Right | Key::Ok => self.setting(SETTINGS[self.set_focus], k, catalog),
-                    _ => {}
-                }
-            }
-            Screen::ChatSettings => {
-                if let Some(cs) = self.chatset.as_mut() {
-                    match cs.key(k, &mut self.prefs) {
-                        crate::chatset::Done::Stay => {}
-                        crate::chatset::Done::Changed => {
-                            self.chat_on = self.prefs.chat_shown;
-                            let _ = self.prefs.save(&self.data_dir);
-                        }
-                        crate::chatset::Done::Close => {
-                            self.chatset = None;
-                            self.screen = self.chatset_back;
-                            self.show_overlay();
-                        }
-                    }
-                }
-            }
-            Screen::Profile => match k {
-                Key::Up => self.prof_focus = 0,
-                Key::Down => self.prof_focus = 1,
-                Key::Ok if self.prof_focus == 0 => self.sign_out(catalog),
-                Key::Ok | Key::Back => self.go(0, catalog),
-                _ => {}
-            },
-        }
-    }
-
     /// Shows the player's overlay for five more seconds.
-    fn show_overlay(&mut self) {
+    pub(super) fn show_overlay(&mut self) {
         self.overlay_until = Instant::now() + Duration::from_secs(5);
     }
 
     /// A player's start (bolli start-dim.ts): its overlay for a moment, or a clear picture with Start Dim off.
-    fn start_overlay(&mut self) {
+    pub(super) fn start_overlay(&mut self) {
         if self.prefs.start_dim {
             self.show_overlay();
             // (and again from the first frame: loading must not use up the moment)
             self.dim_pending = true;
         } else {
             self.overlay_until = Instant::now();
-        }
-    }
-
-    /// Home, Favorites, History and Following: OK opens the focused card, Back goes up to the menu and so does an
-    /// arrow off the rows (Favorites and History: any arrow while they are empty).
-    fn rows_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
-        let empty_leaves = matches!(self.screen, Screen::Favorites | Screen::History);
-        let rows = match self.screen {
-            Screen::Favorites => &mut self.fav_rows,
-            Screen::History => &mut self.hist_rows,
-            Screen::Following => &mut self.following,
-            _ => &mut self.home,
-        };
-        match k {
-            Key::Ok => {
-                if let Some(c) = rows.focused().cloned() {
-                    self.open(c, player, catalog);
-                }
-            }
-            Key::Back => self.in_menu = true,
-            _ => {
-                if (empty_leaves && rows.rows.is_empty()) || !rows.key(k) {
-                    self.in_menu = true;
-                }
-                if self.screen == Screen::Favorites {
-                    self.fav_touched = !self.fav_rows.rows.is_empty();
-                    self.latest_more(catalog);
-                }
-            }
         }
     }
 
@@ -1561,7 +1211,8 @@ impl App {
 
     pub fn draw(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, player: &Player) {
         self.hits.borrow_mut().clear();
-        if matches!(self.screen, Screen::Category | Screen::Channel | Screen::SignIn | Screen::Player) {
+        self.ov_drawn.set(false);
+        if matches!(self.screen, Screen::Category | Screen::Channel | Screen::SignIn) {
             self.hit(56.0, 34.0, 180.0, 60.0, Hit::Back);
         }
         self.sync_theme_and_glass(g, img);

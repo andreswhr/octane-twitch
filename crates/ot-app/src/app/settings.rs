@@ -16,14 +16,19 @@ impl App {
         self.save_sign_in();
     }
 
+    /// Applies `prefs.language` (resolved against the TV's `sys_lang`) to the global translation catalog.
+    pub fn apply_lang(&mut self) {
+        i18n::set(self.prefs.language.resolve(self.sys_lang));
+    }
+
     pub(super) fn save_sign_in(&mut self) {
         let Some((token, login)) = self.auth_token.as_deref().zip(self.account.as_deref()) else { return };
         if let Err(e) = ot_core::profile::save(&self.data_dir, token, login) {
             crate::log(&format!("saving sign-in failed: {:?}", e.kind()));
             self.show_prompt(
-                "Couldn't save your sign-in",
-                "You're signed in for this session. Try saving again to keep your profile when Octane restarts.",
-                vec![("Try again".into(), Act::SaveSignIn), ("Continue for now".into(), Act::Home)],
+                tr("Couldn't save your sign-in"),
+                tr("You're signed in for this session. Try saving again to keep your profile when Octane restarts."),
+                vec![(tr("Try again").into(), Act::SaveSignIn), (tr("Continue for now").into(), Act::Home)],
             );
         }
     }
@@ -31,7 +36,7 @@ impl App {
     pub(super) fn sign_out(&mut self, catalog: &Catalog) {
         if let Err(e) = ot_core::profile::clear(&self.data_dir) {
             crate::log(&format!("removing saved sign-in failed: {:?}", e.kind()));
-            self.toast("Signed out for this session. Octane couldn't remove the saved sign-in.");
+            self.toast(tr("Signed out for this session. Octane couldn't remove the saved sign-in."));
         }
         catalog.ask(Ask::SetToken(None));
         self.proxy_auth = Some(None);
@@ -64,6 +69,10 @@ impl App {
                 self.prefs.start_page = STARTS[(i + d).rem_euclid(STARTS.len() as isize) as usize];
             }
             Set::Accent if matches!(k, Key::Left | Key::Right) => self.prefs.step_accent(if k == Key::Left { -1 } else { 1 }),
+            Set::Language if flip => {
+                self.prefs.language = self.prefs.language.step(if k == Key::Left { -1 } else { 1 });
+                self.apply_lang();
+            }
             Set::Quality if k == Key::Ok => {
                 self.prefs.remembered_quality = None;
                 self.qpick = None;
@@ -91,9 +100,9 @@ impl App {
                 }
                 // bolli settings.ts: the confirm box's words.
                 self.show_prompt(
-                    "Clear Watch History?",
-                    "Everything you watched is taken out of History. Past broadcasts still resume where you stopped.",
-                    vec![("No, cancel".into(), Act::ToSettings), ("Yes, clear".into(), Act::ClearHistory)],
+                    tr("Clear Watch History?"),
+                    tr("Everything you watched is taken out of History. Past broadcasts still resume where you stopped."),
+                    vec![(tr("No, cancel").into(), Act::ToSettings), (tr("Yes, clear").into(), Act::ClearHistory)],
                 );
                 return;
             }
@@ -121,14 +130,14 @@ impl App {
     }
 
     pub(super) fn setting_text(&self, s: Set) -> (&'static str, String, String) {
-        let on = |b: bool| if b { "On".to_string() } else { "Off".to_string() };
+        let on = |b: bool| if b { tr("On").to_string() } else { tr("Off").to_string() };
         match s {
-            Set::Profile => ("Your Profile", String::new(), match &self.account {
-                Some(a) => format!("Signed in as {a}. Visit your profile to sign out."),
-                None => "Visit your profile to sign in.".into(),
+            Set::Profile => (tr("Your Profile"), String::new(), match &self.account {
+                Some(a) => trf("Signed in as {0}. Visit your profile to sign out.", &[a]),
+                None => tr("Visit your profile to sign in.").into(),
             }),
             Set::StartPage => {
-                let name = match self.prefs.start_page {
+                let raw = match self.prefs.start_page {
                     StartPage::History => "History",
                     StartPage::Favorites => "Favorites",
                     StartPage::Following => "Following",
@@ -136,86 +145,108 @@ impl App {
                     StartPage::Search => "Search",
                     _ => "Home",
                 };
-                let more = match name {
-                    "Following" => " (on Home when signed out).",
-                    "History" => " (on Home unless Watch History has its own page).",
-                    _ => ".",
+                let name = tr(raw);
+                let desc = match raw {
+                    "Home" => tr("The app opens on Home, as Twitch's TV app does.").into(),
+                    "Following" => trf("The app opens on {0} (on Home when signed out).", &[name]),
+                    "History" => trf("The app opens on {0} (on Home unless Watch History has its own page).", &[name]),
+                    _ => trf("The app opens on {0}.", &[name]),
                 };
-                ("Start Page", name.into(), if name == "Home" { "The app opens on Home, as Twitch's TV app does.".into() } else { format!("The app opens on {name}{more}") })
+                (tr("Start Page"), name.into(), desc)
             }
             // Stremio Origin settings.c lookS "accent".
             Set::Accent => {
-                let (key, name) = crate::prefs::ACCENTS[self.prefs.accent_index()];
-                ("Accent Color", name.into(), if key == "dynamic" {
-                    "Dynamic: the colors of the channel or game in focus.".into()
+                let (key, raw_name) = crate::prefs::ACCENTS[self.prefs.accent_index()];
+                let name = tr(raw_name);
+                (tr("Accent Color"), name.into(), if key == "dynamic" {
+                    tr("Dynamic: the colors of the channel or game in focus.").into()
                 } else {
-                    format!("Every screen keeps {name}, whatever is in focus.")
+                    trf("Every screen keeps {0}, whatever is in focus.", &[name])
                 })
             }
+            Set::Language => {
+                let val = match self.prefs.language {
+                    Language::System => match self.sys_lang {
+                        Lang::EsEs => tr("System (Español)").into(),
+                        Lang::En => tr("System (English)").into(),
+                    },
+                    Language::English => "English".into(),
+                    Language::Spanish => "Español (España)".into(),
+                };
+                (tr("Language"), val, tr("The language of the app's texts. System follows the TV.").into())
+            }
             Set::Quality => match self.prefs.remembered_quality {
-                None => ("Remembered Quality", "Auto".into(), "New streams start at Auto: no quality is remembered.".into()),
-                Some(q) => ("Remembered Quality", format!("{}p", q.height), format!("New streams start at {}p. OK forgets it: they start at Auto.", q.height)),
+                None => (tr("Remembered Quality"), tr("Auto").into(), tr("New streams start at Auto: no quality is remembered.").into()),
+                Some(q) => {
+                    let h = q.height.to_string();
+                    (tr("Remembered Quality"), format!("{h}p"), trf("New streams start at {0}p. OK forgets it: they start at Auto.", &[&h]))
+                }
             },
             // bolli settings.ts GATE.
-            Set::Mature => ("Mature Content Warning", on(self.prefs.mature_warning), if self.prefs.mature_warning {
-                "Mature content asks \"Just one second...\" first, once per channel, as Twitch's TV app does.".into()
+            Set::Mature => (tr("Mature Content Warning"), on(self.prefs.mature_warning), if self.prefs.mature_warning {
+                tr("Mature content asks \"Just one second...\" first, once per channel, as Twitch's TV app does.").into()
             } else {
-                "Mature content plays at once; Twitch's age and region restrictions still apply.".into()
+                tr("Mature content plays at once; Twitch's age and region restrictions still apply.").into()
             }),
-            Set::AdsNotice => ("Ads Skipped Notice", on(self.prefs.ads_notice), if self.prefs.ads_notice { "A short notice shows each time a commercial break is skipped.".into() } else { "Commercial breaks are skipped without a notice.".into() }),
+            Set::AdsNotice => (tr("Ads Skipped Notice"), on(self.prefs.ads_notice), if self.prefs.ads_notice { tr("A short notice shows each time a commercial break is skipped.").into() } else { tr("Commercial breaks are skipped without a notice.").into() }),
             // bolli settings.ts DIM.
-            Set::StartDim => ("Start Dim", on(self.prefs.start_dim), if self.prefs.start_dim {
-                "A player opens with its info over a dimmed picture for a moment, as in Twitch's TV app.".into()
+            Set::StartDim => (tr("Start Dim"), on(self.prefs.start_dim), if self.prefs.start_dim {
+                tr("A player opens with its info over a dimmed picture for a moment, as in Twitch's TV app.").into()
             } else {
                 // (bolli's line goes on "keys act at once": here, as ever with the info hidden, a key shows it first)
-                "A player opens on a clear picture; the first key shows its info.".into()
+                tr("A player opens on a clear picture; the first key shows its info.").into()
             }),
             // bolli settings.ts PREVIEW.
-            Set::KeepPreview => ("Keep Preview on Channel Page", on(self.prefs.keep_preview), if self.prefs.keep_preview {
-                "On a channel's page, its live preview stays in view beside the header while you browse its videos.".into()
+            Set::KeepPreview => (tr("Keep Preview on Channel Page"), on(self.prefs.keep_preview), if self.prefs.keep_preview {
+                tr("On a channel's page, its live preview stays in view beside the header while you browse its videos.").into()
             } else {
-                "On a channel's page, the header covers its live preview while you browse its videos, as in Twitch's TV app.".into()
+                tr("On a channel's page, the header covers its live preview while you browse its videos, as in Twitch's TV app.").into()
             }),
             // bolli settings.ts FAV_PREVIEWS.
-            Set::FavPreviews => ("Favorites Previews", on(self.prefs.favorite_previews), if self.prefs.favorite_previews {
-                "On Favorites, a past broadcast plays in its tile, with sound, once focus rests on it.".into()
+            Set::FavPreviews => (tr("Favorites Previews"), on(self.prefs.favorite_previews), if self.prefs.favorite_previews {
+                tr("On Favorites, a past broadcast plays in its tile, with sound, once focus rests on it.").into()
             } else {
-                "Favorites shows pictures only; OK still starts a past broadcast at once.".into()
+                tr("Favorites shows pictures only; OK still starts a past broadcast at once.").into()
             }),
-            Set::Chat => ("Live Chat", String::new(), crate::chatset::summary(&self.prefs)),
+            Set::Chat => (tr("Live Chat"), String::new(), crate::chatset::summary(&self.prefs)),
             // bolli settings.ts HISTORY, CLEAR, LIVE_ROW, ALL_ROW (docs/SETTINGS.md).
             Set::WatchHistory => match self.prefs.history_mode {
-                HistoryMode::Favorites => ("Watch History", "In Favorites".into(), "What you watched, in a Continue Watching row at the top of Favorites. Kept only on this TV.".into()),
-                HistoryMode::Page => ("Watch History", "Own Page".into(), "What you watched, on a History page in the menu, after Home. Kept only on this TV.".into()),
-                HistoryMode::Off => ("Watch History", "Off".into(), "Not shown, but still kept on this TV: it is all there when you show it again.".into()),
+                HistoryMode::Favorites => (tr("Watch History"), tr("In Favorites").into(), tr("What you watched, in a Continue Watching row at the top of Favorites. Kept only on this TV.").into()),
+                HistoryMode::Page => (tr("Watch History"), tr("Own Page").into(), tr("What you watched, on a History page in the menu, after Home. Kept only on this TV.").into()),
+                HistoryMode::Off => (tr("Watch History"), tr("Off").into(), tr("Not shown, but still kept on this TV: it is all there when you show it again.").into()),
             },
-            Set::ClearHistory => ("Clear History", String::new(), if self.history.is_empty() {
-                "Watch History is empty.".into()
+            Set::ClearHistory => (tr("Clear History"), String::new(), if self.history.is_empty() {
+                tr("Watch History is empty.").into()
             } else {
                 let n = self.history.len();
-                format!("Takes everything out of Watch History ({n} {}). OK asks first.", if n == 1 { "item" } else { "items" })
+                let ns = n.to_string();
+                if n == 1 {
+                    trf("Takes everything out of Watch History ({0} item). OK asks first.", &[&ns])
+                } else {
+                    trf("Takes everything out of Watch History ({0} items). OK asks first.", &[&ns])
+                }
             }),
-            Set::LiveRow => ("Live Now Row", on(self.prefs.favorites_live_row), if self.prefs.favorites_live_row {
-                "Favorites shows the favorites that are live in a row of their own.".into()
+            Set::LiveRow => (tr("Live Now Row"), on(self.prefs.favorites_live_row), if self.prefs.favorites_live_row {
+                tr("Favorites shows the favorites that are live in a row of their own.").into()
             } else {
-                "Favorites leaves the Live Now row out.".into()
+                tr("Favorites leaves the Live Now row out.").into()
             }),
-            Set::AllRow => ("All Favorites Row", on(self.prefs.favorites_all_row), if self.prefs.favorites_all_row {
-                "Favorites shows every favorite in a row, live or not.".into()
+            Set::AllRow => (tr("All Favorites Row"), on(self.prefs.favorites_all_row), if self.prefs.favorites_all_row {
+                tr("Favorites shows every favorite in a row, live or not.").into()
             } else {
-                "Favorites leaves the All Favorites row out; hold OK on a broadcast to manage its channel.".into()
+                tr("Favorites leaves the All Favorites row out; hold OK on a broadcast to manage its channel.").into()
             }),
-            Set::Notices => ("Gift and Raid Notices", on(self.prefs.extra_notices), "Chat shows gift subs and raids too, which Twitch's TV app leaves out.".into()),
-            Set::Points => ("Channel Points Bonus", on(self.prefs.claim_points_bonus), if self.prefs.claim_points_bonus { "Signed in, the bonus Twitch offers as you watch a live stream is claimed for you.".into() } else { "The bonus Twitch offers as you watch is left for you to claim elsewhere.".into() }),
+            Set::Notices => (tr("Gift and Raid Notices"), on(self.prefs.extra_notices), tr("Chat shows gift subs and raids too, which Twitch's TV app leaves out.").into()),
+            Set::Points => (tr("Channel Points Bonus"), on(self.prefs.claim_points_bonus), if self.prefs.claim_points_bonus { tr("Signed in, the bonus Twitch offers as you watch a live stream is claimed for you.").into() } else { tr("The bonus Twitch offers as you watch is left for you to claim elsewhere.").into() }),
             Set::Updates => self.update_text(),
             Set::Version => (
-                "Version",
+                tr("Version"),
                 if cfg!(feature = "debug-log") {
                     format!("{} (debug)", env!("CARGO_PKG_VERSION"))
                 } else {
                     env!("CARGO_PKG_VERSION").into()
                 },
-                "Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.".into(),
+                tr("Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.").into(),
             ),
         }
     }
@@ -224,7 +255,7 @@ impl App {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.orbs.draw(g, 0.95, &acc);
-        t.draw(g, "Settings", LEFT, 150.0, 52, Weight::Bold, TEXT);
+        t.draw(g, tr("Settings"), LEFT, 150.0, 52, Weight::Bold, TEXT);
         let (rh, top) = (104.0, 240.0);
         let scroll = (self.set_focus as f32 - 5.0).max(0.0) * rh;
         for (i, s) in SETTINGS.iter().enumerate() {

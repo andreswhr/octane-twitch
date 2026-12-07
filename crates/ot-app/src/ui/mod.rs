@@ -5,6 +5,7 @@
 pub mod gfx;
 pub use ot_core::emoji;
 pub mod glass;
+pub mod icons;
 pub mod images;
 pub mod orbs;
 pub mod palette;

@@ -158,11 +158,12 @@ impl App {
             if let Some(c) = self.results.focused().cloned() {
                 self.draw_hero_text(g, t, &c, 206.0);
             }
-            let lw = t.measure("Showing results for:", 25, Weight::Regular);
-            t.draw(g, "Showing results for:", LEFT, 144.0, 25, Weight::Regular, MUTED);
+            let heading = tr("Showing results for:");
+            let lw = t.measure(heading, 25, Weight::Regular);
+            t.draw(g, heading, LEFT, 144.0, 25, Weight::Regular, MUTED);
             t.draw(g, &format!("\u{201C}{}\u{201D}", self.results_for), LEFT + lw + 14.0, 140.0, 29, Weight::Bold, self.accent.cur.acc2);
             if self.results.rows.is_empty() {
-                let msg = if self.searching { "Searching…" } else if self.failed_shown() { "Something went wrong" } else { "No results" };
+                let msg = if self.searching { tr("Searching…") } else if self.failed_shown() { tr("Something went wrong") } else { tr("No results") };
                 t.draw_centered(g, msg, W / 2.0, 600.0, 32, Weight::Regular, MUTED);
             } else {
                 self.draw_rows(g, t, img, &self.results, !self.in_menu, 558.0, 466.0);
@@ -178,12 +179,12 @@ impl App {
         // Heading with circular Liquid Glass magnifier badge.
         glass::lglass_accent(g, LEFT, 148.0, 58.0, 58.0, 29.0, 0.95, &acc);
         glass::draw_search_icon(g, LEFT + 29.0, 177.0, 28.0, acc.fg);
-        t.draw(g, "Find your favorite category or channel:", LEFT + 76.0, 160.0, 32, Weight::Bold, TEXT);
+        t.draw(g, tr("Find your favorite category or channel:"), LEFT + 76.0, 160.0, 32, Weight::Bold, TEXT);
 
         // Liquid Glass search input bar.
         glass::lglass_liquid(g, btex, LEFT, 236.0, 1040.0, 82.0, 22.0, 0.95, 0.28, 1, self.time_s, &acc);
         g.ring(LEFT, 236.0, 1040.0, 82.0, 22.0, 1.5, alpha(acc.acc2, 0.65));
-        let shown = if self.text.is_empty() { "Search channels or categories…".to_string() } else { self.text.clone() };
+        let shown = if self.text.is_empty() { tr("Search channels or categories…").to_string() } else { self.text.clone() };
         let tw = t.draw(g, &shown, LEFT + 30.0, 257.0, 34, Weight::Regular, if self.text.is_empty() { MUTED } else { TEXT });
         let blink = (self.time_s * 2.0) as u64 % 2 == 0;
         if !self.text.is_empty() && blink {
@@ -205,16 +206,17 @@ impl App {
                     g.ring(x, y, w, h, 16.0, 1.0, rgba(255, 255, 255, 34));
                 }
                 let px = if label.len() > 1 { 25 } else { 32 };
-                t.draw_centered(g, label, x + w / 2.0, y + (h - px as f32 * 1.2) / 2.0, px, Weight::Bold, if focused { acc.fg } else { TEXT });
+                let shown_key = if label.len() > 1 { tr(label) } else { *label };
+                t.draw_centered(g, shown_key, x + w / 2.0, y + (h - px as f32 * 1.2) / 2.0, px, Weight::Bold, if focused { acc.fg } else { TEXT });
             }
         }
 
         // Frosted panel for Recent Searches / Suggestions.
         let items = self.list_items();
-        let heading = if self.text.is_empty() { "Recent Searches" } else { "Suggestions" };
+        let heading = if self.text.is_empty() { tr("Recent Searches") } else { tr("Suggestions") };
         t.draw(g, heading, LIST_X, LIST_Y - 54.0, 28, Weight::Bold, TEXT);
         if items.is_empty() {
-            t.draw(g, "No recent searches", LIST_X, LIST_Y + 12.0, 25, Weight::Regular, MUTED);
+            t.draw(g, tr("No recent searches"), LIST_X, LIST_Y + 12.0, 25, Weight::Regular, MUTED);
         }
         for (i, it) in items.iter().enumerate().take(8) {
             let y = LIST_Y + i as f32 * LIST_ROW;
@@ -226,17 +228,18 @@ impl App {
                 g.rrect(LIST_X - 18.0, y - 4.0, 540.0, 66.0, 18.0, rgba(255, 255, 255, 12));
                 g.ring(LIST_X - 18.0, y - 4.0, 540.0, 66.0, 18.0, 1.0, rgba(255, 255, 255, 22));
             }
-            let (label, tag) = match it {
-                ListItem::Recent(s) => (s.clone(), String::new()),
-                ListItem::Clear => ("Clear Recent Searches".to_string(), String::new()),
+            let (label, tag, is_live_tag) = match it {
+                ListItem::Recent(s) => (s.clone(), String::new(), false),
+                ListItem::Clear => (tr("Clear Recent Searches").to_string(), String::new(), false),
                 ListItem::Suggest(s) => (
                     s.text.clone(),
                     match s.kind {
                         SuggestKind::Term => String::new(),
-                        SuggestKind::Category => "Category".into(),
-                        SuggestKind::Channel { live: true } => "LIVE".into(),
-                        SuggestKind::Channel { live: false } => "Channel".into(),
+                        SuggestKind::Category => tr("Category").into(),
+                        SuggestKind::Channel { live: true } => tr("LIVE").into(),
+                        SuggestKind::Channel { live: false } => tr("Channel").into(),
                     },
+                    matches!(s.kind, SuggestKind::Channel { live: true }),
                 ),
             };
             let mut x = LIST_X;
@@ -254,7 +257,7 @@ impl App {
             let label = t.fit(&label, 25, Weight::Bold, 385.0 - (x - LIST_X));
             t.draw(g, &label, x, y + 14.0, 25, if focused { Weight::Bold } else { Weight::Regular }, if focused { acc.fg } else { TEXT });
             if !tag.is_empty() {
-                let col = if tag == "LIVE" { LIVE } else if focused { acc.fg } else { MUTED };
+                let col = if is_live_tag { LIVE } else if focused { acc.fg } else { MUTED };
                 let tw = t.measure(&tag, 19, Weight::Bold);
                 t.draw(g, &tag, LIST_X + 500.0 - tw, y + 18.0, 19, Weight::Bold, col);
             }
