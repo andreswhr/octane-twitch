@@ -9,6 +9,7 @@
 //! One difference: bolli knows whether a stream is gated from its tile and asks the gate's query only for gated
 //! content; here the query (one GQL, ~100 ms) is asked before every playback, since the tiles do not carry it.
 
+use crate::i18n::{tr, trf};
 use crate::twitch::Twitch;
 use serde_json::{json, Value};
 
@@ -133,20 +134,25 @@ pub fn gate_model(info: &GateInfo, name: &str) -> GateModel {
     let r = info.restricted.then(|| restriction(&info.gate));
     let mut buttons = Vec::new();
     match r.as_ref().map(|r| r.button) {
-        None => buttons.push(("Start Watching".to_string(), Button::StartWatching)),
-        Some(Some(Button::SignIn)) => buttons.push(("Sign In".to_string(), Button::SignIn)),
-        Some(Some(Button::WatchAnyway)) => buttons.push(("Watch Anyway".to_string(), Button::WatchAnyway)),
+        None => buttons.push((tr("Start Watching").to_string(), Button::StartWatching)),
+        Some(Some(Button::SignIn)) => buttons.push((tr("Sign In").to_string(), Button::SignIn)),
+        Some(Some(Button::WatchAnyway)) => buttons.push((tr("Watch Anyway").to_string(), Button::WatchAnyway)),
         _ => {}
     }
-    buttons.push(("Go Home".to_string(), Button::GoHome));
+    buttons.push((tr("Go Home").to_string(), Button::GoHome));
     let main = r.as_ref().and_then(|r| r.main);
     GateModel {
-        title: r.as_ref().and_then(|r| r.title).unwrap_or("Just one second...").to_string(),
-        strong: main.map(String::from).unwrap_or_else(|| format!("{name}'s content is intended for certain audiences.")),
-        labels: if !info.labels.is_empty() && main.is_none() { format!("It may contain: {}", info.labels.join(", ")) } else { String::new() },
+        title: tr(r.as_ref().and_then(|r| r.title).unwrap_or("Just one second...")).to_string(),
+        strong: main.map(|s| tr(s).to_string()).unwrap_or_else(|| trf("{0}'s content is intended for certain audiences.", &[name])),
+        labels: if !info.labels.is_empty() && main.is_none() {
+            let joined = info.labels.join(", ");
+            trf("It may contain: {0}", &[&joined])
+        } else {
+            String::new()
+        },
         bottom: match &r {
-            Some(r) => r.bottom.to_string(),
-            None => "This content may not be appropriate for you to watch.".to_string(),
+            Some(r) => if r.bottom.is_empty() { String::new() } else { tr(r.bottom).to_string() },
+            None => tr("This content may not be appropriate for you to watch.").to_string(),
         },
         buttons,
     }
@@ -229,16 +235,16 @@ const SUB_CODES: [&str; 2] = ["vod_manifest_restricted", "unauthorized_entitleme
 pub fn failure_prompt(f: Failure, live: bool, name: &str) -> (&'static str, Vec<String>, bool) {
     match f {
         Failure::SubOnly if live => (
-            "Subscribers Only",
+            tr("Subscribers Only"),
             vec![
-                format!("{name} is streaming for subscribers. Subscribe from your browser to watch and support {name}."),
-                "Get Ad free viewing on this channel (with limited exception), ability to watch and chat during sub-only streams, Subscriber emotes, and a Subscriber badge.".into(),
+                trf("{0} is streaming for subscribers. Subscribe from your browser to watch and support {0}.", &[name]),
+                tr("Get Ad free viewing on this channel (with limited exception), ability to watch and chat during sub-only streams, Subscriber emotes, and a Subscriber badge.").into(),
             ],
             false,
         ),
-        Failure::SubOnly => ("Subscribers Only", vec!["This video is only available to subscribers. Please subscribe on Twitch.tv or your mobile device.".into()], false),
-        Failure::Offline | Failure::Forbidden => ("Oh bummer…", vec!["This content is not available.".into()], false),
-        Failure::Network | Failure::Stream => ("Oh bummer…", vec!["An error occurred while playing this content".into()], true),
+        Failure::SubOnly => (tr("Subscribers Only"), vec![tr("This video is only available to subscribers. Please subscribe on Twitch.tv or your mobile device.").into()], false),
+        Failure::Offline | Failure::Forbidden => (tr("Oh bummer…"), vec![tr("This content is not available.").into()], false),
+        Failure::Network | Failure::Stream => (tr("Oh bummer…"), vec![tr("An error occurred while playing this content").into()], true),
     }
 }
 

@@ -22,6 +22,7 @@ pub mod heldok;
 pub mod history;
 pub mod hls;
 pub mod http;
+pub mod i18n;
 pub mod live;
 pub mod points;
 pub mod prefs;

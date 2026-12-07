@@ -219,8 +219,9 @@ fn run() -> anyhow::Result<()> {
     player.proxy.set_auth(token.clone());
     let catalog = catalog::Catalog::start(token.clone());
     let mut app = app::App::new(&catalog, &data, account, token);
+    app.apply_lang();
     if restore_failed {
-        app.toast("Octane couldn't read your saved sign-in. You can sign in again in Settings.");
+        app.toast(ot_core::i18n::tr("Octane couldn't read your saved sign-in. You can sign in again in Settings."));
     }
     // Launch parameter: {"mute":true} plays silently (the app's own pipeline, not the TV's volume);
     // {"profile":"<login>"} opens a channel's page.
@@ -251,6 +252,14 @@ fn run() -> anyhow::Result<()> {
             app.set_manifest_url(u);
         }
     }
+    // Apply the persisted/override language and ask webOS for the TV's UI locale.
+    app.apply_lang();
+    let _ = luna::Luna::helper_call(
+        "luna://com.webos.settingsservice/getSystemSettings",
+        r#"{"keys":["localeInfo"]}"#,
+        player::TAG_LOCALE,
+        false,
+    );
     // After an update, What's new once (not over something a launch parameter opens); the daily look for a newer one.
     let opens_something = ["channel", "profile", "search", "video", "clip", "tab"].iter().any(|k| !params[*k].is_null());
     app.update_start(&catalog, opens_something);
@@ -276,28 +285,44 @@ fn run() -> anyhow::Result<()> {
 
     // Test hook: {"keys":"right,right,ok,back"} presses those keys one by one (every 2.5 s or "key_ms", from 8 s);
     // "wait" lets one turn pass; "okdown" and "okup" press and release OK apart (OK held: "okdown,okup" with key_ms
-    // over 400); media keys: "play", "pause", "playpause", "ff", "rew". Every other key is pressed and released at once.
+    // over 400); media keys: "play", "pause", "playpause", "ff", "rew"; pointer: "move:X:Y", "click:X:Y" (1920x1080).
     #[cfg(feature = "test-hooks")]
-    let mut script: std::collections::VecDeque<Option<(app::Key, u8)>> = params["keys"]
+    enum Step {
+        Key(app::Key, u8),
+        Pointer(f32, f32, bool),
+        Wait,
+    }
+    #[cfg(feature = "test-hooks")]
+    let mut script: std::collections::VecDeque<Step> = params["keys"]
         .as_str()
         .unwrap_or_default()
         .split(',')
-        .filter_map(|k| match k.trim() {
-            "up" => Some(Some((app::Key::Up, 3))),
-            "down" => Some(Some((app::Key::Down, 3))),
-            "left" => Some(Some((app::Key::Left, 3))),
-            "right" => Some(Some((app::Key::Right, 3))),
-            "ok" => Some(Some((app::Key::Ok, 3))),
-            "okdown" => Some(Some((app::Key::Ok, 1))),
-            "okup" => Some(Some((app::Key::Ok, 2))),
-            "back" => Some(Some((app::Key::Back, 3))),
-            "play" => Some(Some((app::Key::Play, 3))),
-            "pause" => Some(Some((app::Key::Pause, 3))),
-            "playpause" => Some(Some((app::Key::PlayPause, 3))),
-            "ff" => Some(Some((app::Key::FastForward, 3))),
-            "rew" => Some(Some((app::Key::Rewind, 3))),
-            "wait" => Some(None),
-            _ => None,
+        .filter_map(|k| {
+            let k = k.trim();
+            if let Some(rest) = k.strip_prefix("move:").or_else(|| k.strip_prefix("click:")) {
+                let click = k.starts_with("click:");
+                let mut parts = rest.split(':');
+                let x: f32 = parts.next()?.parse().ok()?;
+                let y: f32 = parts.next()?.parse().ok()?;
+                return Some(Step::Pointer(x, y, click));
+            }
+            match k {
+                "up" => Some(Step::Key(app::Key::Up, 3)),
+                "down" => Some(Step::Key(app::Key::Down, 3)),
+                "left" => Some(Step::Key(app::Key::Left, 3)),
+                "right" => Some(Step::Key(app::Key::Right, 3)),
+                "ok" => Some(Step::Key(app::Key::Ok, 3)),
+                "okdown" => Some(Step::Key(app::Key::Ok, 1)),
+                "okup" => Some(Step::Key(app::Key::Ok, 2)),
+                "back" => Some(Step::Key(app::Key::Back, 3)),
+                "play" => Some(Step::Key(app::Key::Play, 3)),
+                "pause" => Some(Step::Key(app::Key::Pause, 3)),
+                "playpause" => Some(Step::Key(app::Key::PlayPause, 3)),
+                "ff" => Some(Step::Key(app::Key::FastForward, 3)),
+                "rew" => Some(Step::Key(app::Key::Rewind, 3)),
+                "wait" => Some(Step::Wait),
+                _ => None,
+            }
         })
         .collect();
     #[cfg(feature = "test-hooks")]
@@ -378,15 +403,23 @@ fn run() -> anyhow::Result<()> {
         #[cfg(feature = "test-hooks")]
         if !script.is_empty() && Instant::now() >= next_key {
             next_key = Instant::now() + Duration::from_millis(params["key_ms"].as_u64().unwrap_or(2500));
-            if let Some((k, how)) = script.pop_front().flatten() {
-                log(&format!("script key {k:?} ({})", ["", "down", "up", "tap"][how as usize]));
-                if how & 1 != 0 {
-                    app.key_down(k, &mut player, &catalog);
+            match script.pop_front() {
+                Some(Step::Key(k, how)) => {
+                    log(&format!("script key {k:?} ({})", ["", "down", "up", "tap"][how as usize]));
+                    if how & 1 != 0 {
+                        app.key_down(k, &mut player, &catalog);
+                    }
+                    if how & 2 != 0 {
+                        app.key_up(k, &mut player, &catalog);
+                    }
+                    log(&format!("  -> {}", app.focus_state()));
                 }
-                if how & 2 != 0 {
-                    app.key_up(k, &mut player, &catalog);
+                Some(Step::Pointer(x, y, click)) => {
+                    log(&format!("script pointer {x:.0},{y:.0} click {click}"));
+                    app.pointer(x, y, click, &mut player, &catalog);
+                    log(&format!("  -> {}", app.focus_state()));
                 }
-                log(&format!("  -> {}", app.focus_state()));
+                Some(Step::Wait) | None => {}
             }
         }
         while let Ok(m) = catalog.rx.try_recv() {

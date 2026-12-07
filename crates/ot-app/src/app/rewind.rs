@@ -104,7 +104,7 @@ impl App {
         if want && self.screen == Screen::Player && self.rw.behind.is_none() {
             match self.rw.info.as_ref().and_then(|i| i.archive.clone()) {
                 Some(a) => self.go_behind(a, player, catalog),
-                None => self.toast(NO_REWIND),
+                None => self.toast(tr(NO_REWIND)),
             }
         }
     }
@@ -124,7 +124,7 @@ impl App {
         } else if self.rw.asking {
             self.rw.want = true;
         } else if self.rw.no_archive_at.is_some_and(|t| t.elapsed() < NO_ARCHIVE) {
-            self.toast(NO_REWIND);
+            self.toast(tr(NO_REWIND));
         } else {
             self.rw.want = true;
             self.ask_live_info(catalog);
@@ -228,7 +228,7 @@ impl App {
         if self.rw.behind.is_none() {
             return false;
         }
-        self.toast(NO_RECORDING);
+        self.toast(tr(NO_RECORDING));
         self.go_live(player);
         true
     }

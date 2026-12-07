@@ -286,46 +286,6 @@ impl App {
         }
     }
 
-    /// The overlay's buttons for what plays (bolli player.ts LINKS): Follow (signed in, once known), then for a live
-    /// stream quality, the chat button and Chat (writing), for a past broadcast quality and the chat button.
-    pub(super) fn ov_buttons(&self) -> Vec<OvBtn> {
-        let Some(c) = self.playing.as_ref() else { return Vec::new() };
-        let mut v = Vec::new();
-        let follow = self.account.is_some() && self.pl_follow.as_ref().is_some_and(|(l, _)| l.eq_ignore_ascii_case(&self.play_login()));
-        if c.kind == Kind::Clip {
-            // bolli LINKS.clip: Watch Full Video (when the clip has its broadcast), the options, Follow.
-            if self.clip_video.is_some() {
-                v.push(OvBtn::Full);
-            }
-            v.push(OvBtn::Options);
-            if follow {
-                v.push(OvBtn::Follow);
-            }
-            return v;
-        }
-        if follow {
-            v.push(OvBtn::Follow);
-        }
-        v.push(OvBtn::Options);
-        match c.kind {
-            Kind::Stream => {
-                v.push(OvBtn::Quality);
-                v.push(OvBtn::Chat);
-                if self.chat.is_some() {
-                    v.push(OvBtn::Say);
-                }
-            }
-            Kind::Video => {
-                if !self.vod_q.is_empty() {
-                    v.push(OvBtn::Quality);
-                }
-                v.push(OvBtn::Chat);
-            }
-            _ => {}
-        }
-        v
-    }
-
     /// The qualities of what plays, best first (name, height), and the name of the one playing.
     pub(super) fn quality_list(&self, player: &Player) -> (Vec<(String, u32)>, String) {
         if self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream) {
@@ -353,99 +313,6 @@ impl App {
         }
     }
 
-    /// OK on one of the overlay's buttons.
-    pub(super) fn press_ov(&mut self, b: OvBtn, player: &mut Player) {
-        self.show_overlay();
-        match b {
-            OvBtn::Full => self.want_full = true,
-            OvBtn::Options => {
-                // bolli options.ts: the player stays under it; a video waits paused.
-                if self.playing.as_ref().is_some_and(|c| c.kind != Kind::Stream) && !player.paused {
-                    player.pause();
-                    self.opt_paused = true;
-                }
-                self.opt_focus = Some(0);
-                self.screen = Screen::Options;
-            }
-            OvBtn::Say => match self.chat.as_ref().and_then(|c| c.can_send) {
-                Some(true) => {
-                    self.compose = Some((String::new(), (0, 0)));
-                    unsafe { crate::ffi::SDL_StartTextInput() };
-                }
-                Some(false) if self.account.is_some() => self.toast("Sign out and in again on this TV to chat from it"),
-                Some(false) => self.toast("Sign in to chat"),
-                None => self.toast("Joining the chat…"),
-            },
-            OvBtn::Quality => {
-                let (qs, _) = self.quality_list(player);
-                crate::log(&format!("quality menu: {} qualities", qs.len()));
-                if !qs.is_empty() {
-                    let at = self.qpick.and_then(|h| qs.iter().position(|q| q.1 == h)).map(|i| i + 1).unwrap_or(0);
-                    self.qmenu = Some(at);
-                }
-            }
-            OvBtn::Chat => {
-                // The chat button (bolli chat-choice.ts): shows or hides the chat, kept for every player.
-                self.chat_on = !self.chat_on;
-                self.prefs.chat_shown = self.chat_on;
-                let _ = self.prefs.save(&self.data_dir);
-            }
-            OvBtn::Follow => {
-                // bolli follow.ts: Follow at once, Unfollow asks first.
-                match self.pl_follow.as_ref() {
-                    Some((_, true)) => self.unf_box = Some(0),
-                    Some((login, false)) => self.follow_ask = Some((login.clone(), true)),
-                    None => {}
-                }
-            }
-        }
-    }
-
-    /// An arrow or OK with the overlay shown and focus off a video's track (bolli player.ts LINKS, as Twitch's TV app
-    /// moves it): Go Back above, the track under it, the avatar at the bottom left, the buttons at its right.
-    pub(super) fn pl_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
-        self.show_overlay();
-        let btns = self.ov_buttons();
-        if !self.ov_btn_set || !btns.contains(&self.ov_btn) {
-            self.ov_btn = btns.first().copied().unwrap_or(OvBtn::Chat);
-            self.ov_btn_set = true;
-        }
-        let at = btns.iter().position(|b| *b == self.ov_btn).unwrap_or(0);
-        match (self.pl_focus, k) {
-            (PlFocus::Back, Key::Down) => self.pl_focus = PlFocus::Knob,
-            (PlFocus::Back, Key::Ok) => self.leave_player(player),
-            (PlFocus::Knob, Key::Up) => self.pl_focus = PlFocus::Back,
-            (PlFocus::Knob, Key::Down) => self.pl_focus = PlFocus::Avatar,
-            (PlFocus::Avatar, Key::Up) => self.pl_focus = PlFocus::Knob,
-            (PlFocus::Avatar, Key::Right) if !btns.is_empty() => self.pl_focus = PlFocus::Btn,
-            (PlFocus::Avatar, Key::Ok) => {
-                // bolli: the avatar opens the channel's page.
-                let login = self.play_login();
-                self.keep_position(player);
-                self.rw.behind = None;
-                player.stop();
-                self.playing = None;
-                self.open_profile(&login, catalog);
-            }
-            (PlFocus::Btn, Key::Up) => self.pl_focus = PlFocus::Knob,
-            (PlFocus::Btn, Key::Left) if at == 0 => self.pl_focus = PlFocus::Avatar,
-            (PlFocus::Btn, Key::Left) => self.ov_btn = btns[at - 1],
-            (PlFocus::Btn, Key::Right) if at + 1 < btns.len() => self.ov_btn = btns[at + 1],
-            (PlFocus::Btn, Key::Ok) if !btns.is_empty() => self.press_ov(btns[at], player),
-            _ => {}
-        }
-        self.send_follow(catalog);
-        if std::mem::take(&mut self.want_full) {
-            if let (Some((id, at)), Some(c)) = (self.clip_video.clone(), self.playing.clone()) {
-                // bolli watchFull: the clip's broadcast from where the clip starts.
-                let login = self.pl_channel.as_ref().map(|p| p.login.clone()).filter(|l| !l.is_empty()).unwrap_or(c.login.clone());
-                let card = Card { kind: Kind::Video, id, login, position: Some(at), ..Default::default() };
-                player.stop();
-                self.play_card(card, player, catalog);
-            }
-        }
-    }
-
     /// The options page's rows for what plays (bolli options.ts): Chat Settings with a chat, Report Video for a past
     /// broadcast, Report Channel, Not interested in this channel?
     pub(super) fn opt_rows(&self) -> Vec<Opt> {
@@ -464,10 +331,10 @@ impl App {
 
     pub(super) fn opt_text(o: Opt) -> (&'static str, &'static str) {
         match o {
-            Opt::ChatSettings => ("Chat Settings", "Where the chat shows and how it looks"),
-            Opt::ReportVideo => ("Report Video", "Is this video violating ToS? Tell us about it!"),
-            Opt::ReportChannel => ("Report Channel", "Is this channel violating ToS? Tell us about it!"),
-            Opt::NotInterested => ("Not interested in this channel?", "We won't recommend it to you anymore"),
+            Opt::ChatSettings => (tr("Chat Settings"), tr("Where the chat shows and how it looks")),
+            Opt::ReportVideo => (tr("Report Video"), tr("Is this video violating ToS? Tell us about it!")),
+            Opt::ReportChannel => (tr("Report Channel"), tr("Is this channel violating ToS? Tell us about it!")),
+            Opt::NotInterested => (tr("Not interested in this channel?"), tr("We won't recommend it to you anymore")),
         }
     }
 
@@ -491,11 +358,11 @@ impl App {
                 }
                 Some(Opt::ReportVideo) => {
                     let id = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
-                    self.open_qr("Report Video?", "Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser", &format!("https://www.twitch.tv/videos/{id}"));
+                    self.open_qr(tr("Report Video?"), tr("Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser"), &format!("https://www.twitch.tv/videos/{id}"));
                 }
                 Some(Opt::ReportChannel) => {
                     let login = self.play_login();
-                    self.open_qr("Report Channel?", "Scan the QR code to open the reporting flow on your mobile device", &format!("https://www.twitch.tv/{login}/report"));
+                    self.open_qr(tr("Report Channel?"), tr("Scan the QR code to open the reporting flow on your mobile device"), &format!("https://www.twitch.tv/{login}/report"));
                 }
                 Some(Opt::NotInterested) => {
                     if self.account.is_none() {
@@ -531,55 +398,6 @@ impl App {
             self.qr_page = Some((title.into(), text.into(), url.into(), q));
             self.screen = Screen::Qr;
         }
-    }
-
-    /// Keys while the quality menu or the Unfollow box is open (bolli quality.ts, follow.ts); true when one was.
-    pub(super) fn menu_key(&mut self, k: Key, player: &mut Player) -> bool {
-        if let Some(f) = self.unf_box {
-            match k {
-                Key::Left => self.unf_box = Some(0),
-                Key::Right => self.unf_box = Some(1),
-                Key::Ok if f == 1 => {
-                    if let Some((login, _)) = self.pl_follow.clone() {
-                        self.follow_ask = Some((login, false));
-                    }
-                    self.unf_box = None;
-                }
-                Key::Ok | Key::Back => self.unf_box = None,
-                _ => {}
-            }
-            self.show_overlay();
-            return true;
-        }
-        let Some(f) = self.qmenu else { return false };
-        // bolli quality.ts: Up/Down move, OK picks (the video starts again at it), Back, Left and Right close.
-        let (qs, _) = self.quality_list(player);
-        match k {
-            Key::Up => self.qmenu = Some(f.saturating_sub(1)),
-            Key::Down => self.qmenu = Some((f + 1).min(qs.len())),
-            Key::Ok => {
-                self.qpick = if f == 0 { None } else { qs.get(f - 1).map(|q| q.1) };
-                // bolli session.ts: the choice is remembered for the next streams (Settings forgets it).
-                self.prefs.remembered_quality = self.qpick.map(|h| QualityPref { height: h, fps: 0 });
-                let _ = self.prefs.save(&self.data_dir);
-                if let Some(c) = self.playing.clone() {
-                    if c.kind == Kind::Stream {
-                        self.stalls.high_off = None;
-                        self.stalls.high_stay = false;
-                        player.proxy.set_max_height(self.qpick.or(self.stalls.cap).unwrap_or(1080));
-                        player.play(&c.id);
-                    } else {
-                        let url = self.vod_url(player);
-                        let at = player.position;
-                        player.play_url(&url, true, at);
-                    }
-                }
-                self.qmenu = None;
-            }
-            _ => self.qmenu = None,
-        }
-        self.show_overlay();
-        true
     }
 
     /// A Follow or Unfollow pressed in the player goes to Twitch (its answer updates the button and says so).
@@ -655,15 +473,15 @@ impl App {
         let live = self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
         let name = self.play_login();
         if live && f == Failure::Offline {
-            self.show_prompt("This stream has ended.", &format!("{name} is offline now."), vec![(format!("Go to {name}'s profile"), Act::Profile), ("Go to home".into(), Act::Home)]);
+            self.show_prompt(tr("This stream has ended."), &trf("{0} is offline now.", &[&name]), vec![(trf("Go to {0}'s profile", &[&name]), Act::Profile), (tr("Go to home").into(), Act::Home)]);
             return;
         }
         let (title, lines, reload) = gate::failure_prompt(f, live, &name);
         let mut buttons = Vec::new();
         if reload {
-            buttons.push(("Reload".to_string(), Act::Reload));
+            buttons.push((tr("Reload").to_string(), Act::Reload));
         }
-        buttons.push(("Go Back".to_string(), Act::Back));
+        buttons.push((tr("Go Back").to_string(), Act::Back));
         self.prompt = Prompt { title: title.into(), lines: lines.into_iter().map(|l| (l, false)).collect(), buttons, focus: 0, no_art: false };
         self.screen = Screen::Ended;
     }

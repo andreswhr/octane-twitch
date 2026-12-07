@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use ot_core::i18n::{tr, trf};
 use ot_core::twitch::{LiveStream, Twitch};
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -265,7 +266,7 @@ pub fn feed_card(item: &ot_core::favorites::FeedItem, now_ms: u64) -> Card {
                     id: c.channel.login.clone(),
                     login: c.channel.login.clone(),
                     title: c.channel.display_name.clone(),
-                    subtitle: when.map(|a| format!("Last live {a}")).unwrap_or_else(|| "Offline".into()),
+                    subtitle: when.map(|a| trf("Last live {0}", &[&a])).unwrap_or_else(|| tr("Offline").into()),
                     image: c.channel.avatar.clone(),
                     ghost: true,
                     ..Default::default()
@@ -277,7 +278,7 @@ pub fn feed_card(item: &ot_core::favorites::FeedItem, now_ms: u64) -> Card {
                     login: c.channel.login.clone(),
                     title: c.channel.display_name.clone(),
                     subtitle: match when {
-                        Some(a) if !c.live => format!("Live {a}"),
+                        Some(a) if !c.live => trf("Live {0}", &[&a]),
                         _ => game,
                     },
                     image: c.channel.avatar.clone(),
@@ -339,7 +340,12 @@ pub fn count(n: u64) -> String {
 
 pub fn viewers(n: u64) -> String {
     // As Twitch's TV app writes them: 1,234 viewers (bolli format.ts).
-    format!("{} {}", count(n), if n == 1 { "viewer" } else { "viewers" })
+    let c = count(n);
+    if n == 1 {
+        trf("{0} viewer", &[&c])
+    } else {
+        trf("{0} viewers", &[&c])
+    }
 }
 
 pub struct Catalog {
@@ -618,7 +624,7 @@ fn search(tw: &Twitch, term: &str) -> anyhow::Result<Vec<Row>> {
         rows.push(Row { title: "Channels".into(), cards: channels });
     }
     if !r.related.is_empty() {
-        rows.push(Row { title: format!("People searching for \"{term}\" also watch"), cards: r.related.iter().map(stream_card).collect() });
+        rows.push(Row { title: trf("People searching for \"{0}\" also watch", &[term]), cards: r.related.iter().map(stream_card).collect() });
     }
     if !r.categories.is_empty() {
         rows.push(Row { title: "Games".into(), cards: r.categories.iter().map(category_card).collect() });

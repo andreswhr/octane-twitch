@@ -15,6 +15,8 @@ const TAG_SAVER: u64 = 2;
 /// The Homebrew Channel's replies, handed to the app (app/update.rs): its configuration, an install's steps.
 pub const TAG_HB: u64 = 3;
 pub const TAG_UPDATE: u64 = 4;
+/// System locale lookup (com.webos.settingsservice/getSystemSettings, localeInfo).
+pub const TAG_LOCALE: u64 = 5;
 const TAG_LOAD_BIT: u64 = 0x4000_0000;
 const TAG_EVENTS_BIT: u64 = 0x8000_0000;
 const TAG_SEQ_MASK: u64 = 0x3FFF_FFFF;
@@ -473,7 +475,7 @@ impl Player {
                     }
                 }
                 TAG_SAVER => self.saver_asked(&payload),
-                TAG_HB | TAG_UPDATE => self.hb_replies.push((tag, payload)),
+                TAG_HB | TAG_UPDATE | TAG_LOCALE => self.hb_replies.push((tag, payload)),
                 _ => {
                     if payload.contains("\"returnValue\":false") && !payload.contains("\"No Error\"") {
                         log(&format!("player: call failed: {}", sanitize_luna_log(&payload)));

@@ -129,7 +129,8 @@ impl App {
                     w.playing.store(player.phase == Phase::Playing, std::sync::atomic::Ordering::Relaxed);
                     w.claim.store(self.prefs.claim_points_bonus, std::sync::atomic::Ordering::Relaxed);
                     if let Some(p) = w.tick() {
-                        self.toast(&format!("+{p} channel points"));
+                        let ps = p.to_string();
+                        self.toast(&trf("+{0} channel points", &[&ps]));
                     }
                 }
             }
@@ -210,7 +211,7 @@ impl App {
         let range = self.muted.iter().find(|(a, b)| player.position >= *a && player.position < *b).copied();
         let inside = range.is_some();
         if inside && !self.in_muted && player.phase == Phase::Playing {
-            self.toast("Audio for portions of this video has been muted as it appears to contain copyrighted content owned or controlled by a third party.");
+            self.toast(tr("Audio for portions of this video has been muted as it appears to contain copyrighted content owned or controlled by a third party."));
             // Octane's own: the offer to skip it, for a while, unless little of it is left.
             if let Some((_, end)) = range.filter(|(_, b)| b - player.position > SKIP_MUTED_MIN_S) {
                 crate::log(&format!("player: muted at {:.0} s, skip to {end:.0} s offered", player.position));
@@ -240,14 +241,14 @@ impl App {
                     self.resume.retain(|e| e.id != id);
                     self.save_resume();
                 }
-                self.show_prompt("Watch Again?", "", vec![("Yes, watch it again".into(), Act::Again), ("No, go back to profile".into(), Act::Profile)]);
+                self.show_prompt(tr("Watch Again?"), "", vec![(tr("Yes, watch it again").into(), Act::Again), (tr("No, go back to profile").into(), Act::Profile)]);
             }
             Phase::Ended => {
                 let name = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
                 self.show_prompt(
-                    "This stream has ended.",
-                    &format!("{name} is offline now."),
-                    vec![(format!("Go to {name}'s profile"), Act::Profile), ("Go to home".into(), Act::Home)],
+                    tr("This stream has ended."),
+                    &trf("{0} is offline now.", &[&name]),
+                    vec![(trf("Go to {0}'s profile", &[&name]), Act::Profile), (tr("Go to home").into(), Act::Home)],
                 );
             }
             Phase::Failed => {
@@ -259,7 +260,7 @@ impl App {
             _ => {}
         }
         if player.new_break() && self.prefs.ads_notice {
-            self.toast("Ad break skipped");
+            self.toast(tr("Ad break skipped"));
         }
     }
 
@@ -328,7 +329,7 @@ impl App {
         // (Keep Preview: the rows start under the raised box, bolli channel.ts "the band leaves it clear")
         let want = if !self.ch_in_rows { 900.0 } else if self.preview_rect().is_some() { 540.0 } else { 360.0 };
         self.ch_rows_y += (want - self.ch_rows_y) * k;
-        let want_pill = if self.in_menu && self.menu < self.menu_items().len() { 1.0 } else { 0.0 };
+        let want_pill = if self.in_menu && !self.menu_refresh && self.menu < self.menu_items().len() { 1.0 } else { 0.0 };
         self.nav_pill_a += (want_pill - self.nav_pill_a) * (dt * 14.0).min(1.0);
         self.nav_stretch += (0.0 - self.nav_stretch) * (dt * 12.0).min(1.0);
     }

@@ -10,6 +10,37 @@ use std::path::{Path, PathBuf};
 /// File name inside the app's `data/` directory (`data/prefs.json`).
 pub const FILE_NAME: &str = "prefs.json";
 
+/// UI language preference (default: follow the TV's system locale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    System,
+    English,
+    Spanish,
+}
+
+impl Default for Language {
+    fn default() -> Self {
+        Self::System
+    }
+}
+
+impl Language {
+    pub const ALL: &'static [Self] = &[Self::System, Self::English, Self::Spanish];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+
+    pub fn resolve(self, system: crate::i18n::Lang) -> crate::i18n::Lang {
+        match self {
+            Self::System => system,
+            Self::English => crate::i18n::Lang::En,
+            Self::Spanish => crate::i18n::Lang::EsEs,
+        }
+    }
+}
+
 /// Screen opened on app startup (`views/start-page.ts`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -338,6 +369,7 @@ pub struct Prefs {
     pub history_mode: HistoryMode,
     /// A key of [`ACCENTS`]: `"dynamic"` or one fixed colour.
     pub accent: String,
+    pub language: Language,
 
     // ---- Playback ----
     /// Remembered starting quality (`None` = Auto).
@@ -393,6 +425,7 @@ impl Default for Prefs {
             start_page: StartPage::Home,
             history_mode: HistoryMode::Favorites,
             accent: "dynamic".into(),
+            language: Language::System,
 
             remembered_quality: None,
             ads_notice: true,
@@ -461,6 +494,7 @@ impl Prefs {
             field!(start_page);
             field!(history_mode);
             field!(accent);
+            field!(language);
             field!(remembered_quality);
             field!(ads_notice);
             field!(mature_warning);
@@ -590,6 +624,7 @@ mod tests {
         assert!(p.favorites_live_row);
         assert!(p.favorites_all_row);
         assert_eq!(p.accent, "dynamic");
+        assert_eq!(p.language, Language::System);
     }
 
     #[test]
@@ -636,6 +671,7 @@ mod tests {
         p.chat_emotes = ChatEmotesMode::Kinds;
         p.chat_emotes_word = EmoteDisplay::Text;
         p.claim_points_bonus = false;
+        p.language = Language::Spanish;
 
         p.save(&dir).unwrap();
         assert!(Prefs::path(&dir).exists());
@@ -649,11 +685,12 @@ mod tests {
         // Partial JSON fills missing fields with bolli defaults and sanitizes bad fade/box values.
         fs::write(
             Prefs::path(&dir),
-            r#"{"start_page":"browse","chat_fade_secs":99,"chat_box":{"left":0,"top":0,"width":50,"height":50}}"#,
+            r#"{"start_page":"browse","language":"klingon","chat_fade_secs":99,"chat_box":{"left":0,"top":0,"width":50,"height":50}}"#,
         )
         .unwrap();
         let loaded = Prefs::load(&dir);
         assert_eq!(loaded.start_page, StartPage::Browse);
+        assert_eq!(loaded.language, Language::System);
         assert_eq!(loaded.chat_fade_secs, 0);
         assert_eq!(loaded.chat_box, None);
         assert!(loaded.ads_notice);
