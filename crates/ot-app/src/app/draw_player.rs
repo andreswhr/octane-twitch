@@ -448,11 +448,30 @@ impl App {
             g.rect(cx + 4.0, cy - 16.0, 8.0, 32.0, TEXT);
         }
 
-        // Top-right 36x36 close button (`×`) for Magic Remote pointer.
-        let (cx, cy) = (x + w - 44.0, y + 8.0);
-        g.rrect(cx, cy, 36.0, 36.0, 18.0, rgba(14, 13, 22, 205));
-        g.ring(cx, cy, 36.0, 36.0, 18.0, 1.0, rgba(255, 255, 255, 70));
-        t.draw_centered(g, "×", cx + 18.0, cy + 2.0, 26, Weight::Bold, TEXT);
-        self.hit(cx, cy, 36.0, 36.0, Hit::PipClose);
+        // Top-right 40x40 expand and close buttons (8 px apart) for pointer and focused remote pill.
+        let pip_focused = self.in_menu && !self.menu_refresh && self.menu == self.menu_items().len() + 1;
+        let btn_fg = if pip_focused { acc.fg } else { TEXT };
+        for (bx, icon, hit) in [
+            (x + w - 96.0, Icon::Expand, Hit::PipExpand),
+            (x + w - 48.0, Icon::Close, Hit::PipClose),
+        ] {
+            let by = y + 8.0;
+            if pip_focused {
+                glass::lglass_accent(g, bx, by, 40.0, 40.0, 20.0, 0.96, &acc);
+            } else {
+                g.rrect(bx, by, 40.0, 40.0, 20.0, rgba(14, 13, 22, 205));
+                g.ring(bx, by, 40.0, 40.0, 20.0, 1.0, rgba(255, 255, 255, 70));
+            }
+            self.icons.draw(g, icon, bx + 8.0, by + 8.0, 24.0, btn_fg);
+            self.hit(bx, by, 40.0, 40.0, hit);
+        }
+        if pip_focused {
+            let hint = trf("OK: {0}  ·  Back: {1}", &[tr("Full Screen"), tr("Close")]);
+            let hw = (t.measure(&hint, 18, Weight::Bold) + 24.0).min(w - 16.0);
+            let hx = x + w - 8.0 - hw;
+            let hy = y + 54.0;
+            g.rrect(hx, hy, hw, 30.0, 15.0, rgba(14, 13, 22, 200));
+            t.draw(g, &hint, hx + 12.0, hy + 5.0, 18, Weight::Bold, TEXT);
+        }
     }
 }

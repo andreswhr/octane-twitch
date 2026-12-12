@@ -22,6 +22,8 @@ pub enum Icon {
     FullVideo = 14,
     Pencil = 15,
     Pip = 16,
+    Expand = 17,
+    Close = 18,
 }
 
 const COLS: u32 = 8;

@@ -89,6 +89,13 @@ impl App {
             }
             return;
         }
+        if h == Hit::PipExpand {
+            if click {
+                self.leave_pip_to_player();
+                self.hits.borrow_mut().clear();
+            }
+            return;
+        }
         if h == Hit::Pip {
             if click {
                 self.leave_pip_to_player();
@@ -167,7 +174,7 @@ impl App {
                 self.in_menu = false;
                 self.menu_refresh = false;
             }
-            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::Track | Hit::SkipMuted | Hit::Hold(_) | Hit::Pip | Hit::PipClose => {}
+            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::Track | Hit::SkipMuted | Hit::Hold(_) | Hit::Pip | Hit::PipExpand | Hit::PipClose => {}
         }
         if click {
             let prev = self.screen;

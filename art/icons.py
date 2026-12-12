@@ -5,7 +5,7 @@ Cells (row-major):
   5 Home (house), 6 History (clock + counter-clockwise arrow), 7 Browse (2x2 grid),
   8 Search (magnifying glass), 9 Heart (hollow), 10 HeartFilled (solid), 11 Star (hollow),
   12 StarFilled (solid), 13 Play (triangle), 14 FullVideo (frame + play), 15 Pencil (Say),
-  16 Pip (picture-in-picture).
+  16 Pip (picture-in-picture), 17 Expand (four outward corners), 18 Close (X).
 """
 import math
 import os
@@ -339,6 +339,35 @@ def draw_pip():
     return im
 
 
+def draw_expand():
+    im = new_cell()
+    d = ImageDraw.Draw(im)
+    stroke = int(S * 0.088)
+    a, b, c, e = S * 0.16, S * 0.40, S * 0.60, S * 0.84
+    corners = [
+        [(a, b), (a, a), (b, a)],
+        [(c, a), (e, a), (e, b)],
+        [(a, c), (a, e), (b, e)],
+        [(c, e), (e, e), (e, c)],
+    ]
+    r = stroke / 2.0
+    for pts in corners:
+        d.line(pts, fill=W, width=stroke, joint="curve")
+        for px, py in pts:
+            d.ellipse([px - r, py - r, px + r, py + r], fill=W)
+    return im
+
+
+def draw_close():
+    im = new_cell()
+    d = ImageDraw.Draw(im)
+    stroke = int(S * 0.095)
+    a, b = S * 0.22, S * 0.78
+    draw_cap_line(d, [(a, a), (b, b)], stroke)
+    draw_cap_line(d, [(b, a), (a, b)], stroke)
+    return im
+
+
 def build():
     cells = [
         draw_gear(),
@@ -358,6 +387,8 @@ def build():
         draw_full_video(),
         draw_pencil(),
         draw_pip(),
+        draw_expand(),
+        draw_close(),
     ]
     atlas = Image.new("RGBA", (CELL * COLS, CELL * ROWS), CLEAR)
     for i, cell in enumerate(cells):

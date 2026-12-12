@@ -309,8 +309,9 @@ enum Hit {
     Hold(usize),
     /// Home's circular refresh button beside the brand pill.
     Refresh,
-    /// In-app PiP mini-player frame and its top-right close button.
+    /// In-app PiP mini-player frame and its top-right expand/close buttons.
     Pip,
+    PipExpand,
     PipClose,
     Back,
 }
