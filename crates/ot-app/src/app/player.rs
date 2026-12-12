@@ -83,7 +83,7 @@ impl App {
                 player.resume();
             }
             Key::Back if shown && !player.paused => self.overlay_until = Instant::now(),
-            Key::Back => self.leave_player(player),
+            Key::Back => self.back_out(player),
             _ => self.show_overlay(),
         }
     }
@@ -107,7 +107,7 @@ impl App {
     pub(super) fn live_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         let shown = Instant::now() < self.overlay_until;
         if k == Key::Back && !shown {
-            self.leave_player(player);
+            self.back_out(player);
             return;
         }
         if let Some((mut text, kb)) = self.compose.take() {
@@ -141,7 +141,7 @@ impl App {
         }
         match k {
             Key::Back if shown => self.overlay_until = Instant::now(),
-            Key::Back => self.leave_player(player),
+            Key::Back => self.back_out(player),
             // Bolli's live rewind: Left with the overlay hidden, or on the knob, goes back into the broadcast;
             // Up or Down with it hidden show it with focus on the knob.
             Key::Rewind => {
@@ -552,6 +552,16 @@ impl App {
         crate::plane::full();
         if let Some(msg) = toast {
             self.toast(msg);
+        }
+    }
+
+    /// The Back key's way out of a player: into the mini-player when Settings' PiP on Back is on (and this TV has the
+    /// video plane), else out of it.
+    pub(super) fn back_out(&mut self, player: &mut Player) {
+        if self.prefs.pip_on_back && crate::plane::available() && self.playing.is_some() && self.gating == Gating::Open {
+            self.enter_pip();
+        } else {
+            self.leave_player(player);
         }
     }
 

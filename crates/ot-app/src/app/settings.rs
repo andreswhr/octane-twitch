@@ -85,6 +85,7 @@ impl App {
             Set::AdsNotice if flip => self.prefs.ads_notice = !self.prefs.ads_notice,
             Set::StartDim if flip => self.prefs.start_dim = !self.prefs.start_dim,
             Set::KeepPreview if flip => self.prefs.keep_preview = !self.prefs.keep_preview,
+            Set::PipOnBack if flip && crate::plane::available() => self.prefs.pip_on_back = !self.prefs.pip_on_back,
             Set::FavPreviews if flip => self.prefs.favorite_previews = !self.prefs.favorite_previews,
             Set::Chat if k == Key::Ok => {
                 self.chatset_back = Screen::Settings;
@@ -217,6 +218,15 @@ impl App {
             } else {
                 tr("On a channel's page, the header covers its live preview while you browse its videos, as in Twitch's TV app.").into()
             }),
+            Set::PipOnBack => {
+                if !crate::plane::available() {
+                    (tr("PiP on Back"), tr("Off").into(), tr("This TV has no Picture-in-Picture (it needs webOS 5 or later).").into())
+                } else if self.prefs.pip_on_back {
+                    (tr("PiP on Back"), tr("On").into(), tr("Back in a player shrinks it into the mini-player; Go Back on screen still leaves it.").into())
+                } else {
+                    (tr("PiP on Back"), tr("Off").into(), tr("Back in a player leaves it, as in Twitch's TV app.").into())
+                }
+            }
             // bolli settings.ts FAV_PREVIEWS.
             Set::FavPreviews => (tr("Favorites Previews"), on(self.prefs.favorite_previews), if self.prefs.favorite_previews {
                 tr("On Favorites, a past broadcast plays in its tile, with sound, once focus rests on it.").into()

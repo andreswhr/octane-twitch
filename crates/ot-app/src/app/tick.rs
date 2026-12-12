@@ -117,7 +117,9 @@ impl App {
         // (the player's own pages over it keep its chat and watch time: options, a QR page, Not interested, the chat's
         // settings opened from it)
         let in_player = self.screen == Screen::Player
-            || (self.playing.is_some() && matches!(self.screen, Screen::Options | Screen::Qr | Screen::NotInterested | Screen::ChatSettings));
+            || (self.playing.is_some()
+                && self.pip.is_none()
+                && matches!(self.screen, Screen::Options | Screen::Qr | Screen::NotInterested | Screen::ChatSettings));
         let watching = in_player || self.pip.is_some();
         let watch_login = self.playing.as_ref().filter(|c| c.kind == Kind::Stream && watching).map(|c| c.id.clone());
         let live_login = self.playing.as_ref().filter(|c| c.kind == Kind::Stream && in_player).map(|c| c.id.clone());

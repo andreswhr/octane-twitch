@@ -413,6 +413,8 @@ pub struct Prefs {
     /// On Favorites' Latest Broadcasts, a past broadcast plays in its tile once focus rests on it (bolli
     /// favorites/grid-preview.ts, default `false`).
     pub favorite_previews: bool,
+    /// Back in a player shrinks it into the in-app mini-player instead of leaving it (Octane's own, default `false`).
+    pub pip_on_back: bool,
 
     // ---- Chat ----
     /// Open player with chat visible (bolli default: `true`, i.e. `chatHidden = false`).
@@ -461,6 +463,7 @@ impl Default for Prefs {
             start_dim: true,
             keep_preview: false,
             favorite_previews: false,
+            pip_on_back: false,
 
             chat_shown: true,
             chat_over: false,
@@ -775,5 +778,17 @@ mod tests {
         assert_eq!(loaded.chat_fade_secs, 30);
         assert_eq!(loaded.accent, "teal");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pip_on_back_default_and_serde() {
+        assert!(!Prefs::default().pip_on_back);
+        let from_empty: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!from_empty.pip_on_back);
+        let from_true: Prefs = serde_json::from_str(r#"{"pip_on_back":true}"#).unwrap();
+        assert!(from_true.pip_on_back);
+        let json = serde_json::to_string(&from_true).unwrap();
+        let round: Prefs = serde_json::from_str(&json).unwrap();
+        assert!(round.pip_on_back);
     }
 }

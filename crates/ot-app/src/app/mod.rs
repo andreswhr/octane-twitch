@@ -170,6 +170,7 @@ enum Set {
     AdsNotice,
     StartDim,
     KeepPreview,
+    PipOnBack,
     Chat,
     WatchHistory,
     ClearHistory,
@@ -181,7 +182,7 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 20] = [
+const SETTINGS: [Set; 21] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
@@ -194,6 +195,7 @@ const SETTINGS: [Set; 20] = [
     Set::AdsNotice,
     Set::StartDim,
     Set::KeepPreview,
+    Set::PipOnBack,
     Set::Chat,
     Set::LiveRow,
     Set::AllRow,
