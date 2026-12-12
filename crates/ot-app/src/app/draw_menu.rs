@@ -39,7 +39,19 @@ impl App {
             self.icons.draw(g, Icon::Refresh, rx + 16.0, ry + 16.0, 32.0, fg);
         }
 
-        // 2. Centered floating Liquid Glass tab capsule.
+        // 2. Measure right-side Clock and Account pills first so the tab capsule centers in the free space.
+        let clock = local_clock();
+        let clock_w = t.measure(&clock, 28, Weight::Bold) + 46.0;
+        let clock_h = 64.0;
+        let (clk_x, clk_y) = (W - 56.0 - clock_w, bar_cy - clock_h / 2.0);
+
+        let raw_label = self.account.clone().unwrap_or_else(|| tr("Sign In").into());
+        let label = t.fit(&raw_label, 25, Weight::Bold, 260.0);
+        let acc_w = t.measure(&label, 25, Weight::Bold) + 74.0;
+        let acc_h = 64.0;
+        let (ax, ay) = (clk_x - 16.0 - acc_w, bar_cy - acc_h / 2.0);
+
+        // 3. Centered floating Liquid Glass tab capsule inside [left_bound, right_bound].
         let menu = self.menu_items();
         let here = match self.screen {
             Screen::Home => Some("Home"),
@@ -55,12 +67,13 @@ impl App {
             _ => here.and_then(|n| menu.iter().position(|m| *m == n)).unwrap_or(self.menu.min(menu.len() - 1)),
         };
 
-        // Measure translated tab labels; shrink horizontal padding only if the capsule would crowd the left buttons.
+        // Measure translated tab labels; shrink horizontal padding to fit between the left buttons and Account pill.
         let left_bound = if self.screen == Screen::Home {
             bx + brand_w + 16.0 + 64.0 + 16.0
         } else {
             bx + brand_w + 16.0
         };
+        let right_bound = ax - 16.0;
         let mut raw_w = vec![0.0f32; menu.len()];
         let mut text_sum = 0.0f32;
         for (i, m) in menu.iter().enumerate() {
@@ -68,7 +81,7 @@ impl App {
             text_sum += raw_w[i];
         }
         let gaps_w = 16.0 + (menu.len().saturating_sub(1) as f32) * 8.0;
-        let max_total = (W - 2.0 * left_bound).max(200.0);
+        let max_total = (right_bound - left_bound).max(200.0);
         let pad = if text_sum + gaps_w + (menu.len() as f32) * 46.0 <= max_total {
             46.0
         } else {
@@ -84,7 +97,7 @@ impl App {
             }
         }
         let cap_h = 74.0;
-        let cap_x = ((W - total_w) / 2.0).max(left_bound);
+        let cap_x = left_bound + ((right_bound - left_bound - total_w) * 0.5).max(0.0);
         let cap_y = bar_cy - cap_h / 2.0;
         let cap_k = if self.in_menu { 1.15 } else { 0.88 };
         glass::lglass_liquid(g, btex, cap_x, cap_y, total_w, cap_h, cap_h / 2.0, cap_k, 0.08, 0, self.time_s, &acc);
@@ -152,19 +165,11 @@ impl App {
             self.hit(tab_x[i], cap_y, widths[i], cap_h, Hit::Menu(i));
         }
 
-        // 3. Far-right: Stremio Origin Liquid Glass Clock pill (`23:21`).
-        let clock = local_clock();
-        let clock_w = t.measure(&clock, 28, Weight::Bold) + 46.0;
-        let clock_h = 64.0;
-        let (clk_x, clk_y) = (W - 56.0 - clock_w, bar_cy - clock_h / 2.0);
+        // 4. Far-right: Stremio Origin Liquid Glass Clock pill (`23:21`).
         glass::lglass_liquid(g, btex, clk_x, clk_y, clock_w, clock_h, clock_h / 2.0, 0.90, 0.08, 2, self.time_s, &acc);
         t.draw_centered(g, &clock, clk_x + clock_w / 2.0, bar_cy - 17.0, 28, Weight::Bold, TEXT);
 
-        // 4. Right-of-center (just left of Clock): Liquid Glass Account pill.
-        let label = self.account.clone().unwrap_or_else(|| tr("Sign In").into());
-        let acc_w = t.measure(&label, 25, Weight::Bold) + 74.0;
-        let acc_h = 64.0;
-        let (ax, ay) = (clk_x - 16.0 - acc_w, bar_cy - acc_h / 2.0);
+        // 5. Right-of-center (just left of Clock): Liquid Glass Account pill.
         let acc_focused = self.in_menu && !self.menu_refresh && self.menu == menu.len();
         self.hit(ax, ay, acc_w, acc_h, Hit::Menu(menu.len()));
         if acc_focused {
