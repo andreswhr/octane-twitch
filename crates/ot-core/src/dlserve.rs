@@ -931,6 +931,15 @@ fn handle_video_list(stream: &mut TcpStream, shared: &Shared, id: &str, idx: usi
     (shared.log)(&format!("dl: v/{id}/{idx}.m3u8 200 ({} bytes)", bytes.len()));
 }
 
+enum StreamErr {
+    /// Client write failed or relay was cancelled (stop immediately).
+    Cancelled,
+    /// Upstream failed before any bytes of this segment were written to the client (safe to retry).
+    UpstreamBeforeBytes,
+    /// Upstream failed after partial bytes were already written to the client (abort to avoid corruption).
+    UpstreamAfterBytes,
+}
+
 fn stream_url_to_socket(
     tw: &Twitch,
     url: &str,
@@ -938,15 +947,21 @@ fn stream_url_to_socket(
     buf: &mut [u8],
     shared: &Shared,
     my_gen: u64,
-) -> Result<(), bool> {
-    // Err(true) = client write / cancelled (stop immediately); Err(false) = upstream error (retryable).
-    let resp = tw.agent().get(url).call().map_err(|_| false)?;
+) -> Result<(), StreamErr> {
+    let resp = tw.agent().get(url).call().map_err(|_| StreamErr::UpstreamBeforeBytes)?;
     let mut reader = resp.into_reader();
+    let mut sent_bytes: u64 = 0;
     loop {
         if shared.stop.load(Ordering::Relaxed) || shared.stream_gen.load(Ordering::Relaxed) != my_gen {
-            return Err(true);
+            return Err(StreamErr::Cancelled);
         }
-        let n = reader.read(buf).map_err(|_| false)?;
+        let n = reader.read(buf).map_err(|_| {
+            if sent_bytes == 0 {
+                StreamErr::UpstreamBeforeBytes
+            } else {
+                StreamErr::UpstreamAfterBytes
+            }
+        })?;
         if n == 0 {
             break;
         }
@@ -954,8 +969,9 @@ fn stream_url_to_socket(
             || stream.write_all(&buf[..n]).is_err()
             || stream.write_all(b"\r\n").is_err()
         {
-            return Err(true);
+            return Err(StreamErr::Cancelled);
         }
+        sent_bytes += n as u64;
     }
     Ok(())
 }
@@ -1041,11 +1057,15 @@ fn handle_video_file(stream: &mut TcpStream, shared: &Shared, id: &str, idx: usi
                                 ok = true;
                                 break;
                             }
-                            Err(true) => {
+                            Err(StreamErr::Cancelled) => {
                                 (shared.log)(&format!("dl: v/{id}/{idx}.{ext} stopped at init ({sent}/{total} segs)"));
                                 return;
                             }
-                            Err(false) => {}
+                            Err(StreamErr::UpstreamAfterBytes) => {
+                                (shared.log)(&format!("dl: v/{id}/{idx}.{ext} init aborted mid-stream at {sent}/{total} segs"));
+                                return;
+                            }
+                            Err(StreamErr::UpstreamBeforeBytes) => {}
                         }
                     }
                     if !ok {
@@ -1063,11 +1083,15 @@ fn handle_video_file(stream: &mut TcpStream, shared: &Shared, id: &str, idx: usi
                     ok = true;
                     break;
                 }
-                Err(true) => {
+                Err(StreamErr::Cancelled) => {
                     (shared.log)(&format!("dl: v/{id}/{idx}.{ext} stopped at {sent}/{total} segs"));
                     return;
                 }
-                Err(false) => {}
+                Err(StreamErr::UpstreamAfterBytes) => {
+                    (shared.log)(&format!("dl: v/{id}/{idx}.{ext} segment aborted mid-stream at {sent}/{total} segs"));
+                    return;
+                }
+                Err(StreamErr::UpstreamBeforeBytes) => {}
             }
         }
         if !ok {
