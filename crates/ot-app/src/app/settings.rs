@@ -73,6 +73,10 @@ impl App {
                 self.prefs.language = self.prefs.language.step(if k == Key::Left { -1 } else { 1 });
                 self.apply_lang();
             }
+            Set::ButtonStyle if flip => {
+                self.prefs.button_style = self.prefs.button_style.step(if k == Key::Left { -1 } else { 1 });
+                self.tab_w_frozen = None;
+            }
             Set::Quality if k == Key::Ok => {
                 self.prefs.remembered_quality = None;
                 self.qpick = None;
@@ -81,11 +85,16 @@ impl App {
             Set::AdsNotice if flip => self.prefs.ads_notice = !self.prefs.ads_notice,
             Set::StartDim if flip => self.prefs.start_dim = !self.prefs.start_dim,
             Set::KeepPreview if flip => self.prefs.keep_preview = !self.prefs.keep_preview,
+            Set::PipOnBack if flip && crate::plane::available() => self.prefs.pip_on_back = !self.prefs.pip_on_back,
             Set::FavPreviews if flip => self.prefs.favorite_previews = !self.prefs.favorite_previews,
             Set::Chat if k == Key::Ok => {
                 self.chatset_back = Screen::Settings;
                 self.chatset = Some(crate::chatset::ChatSettings::open());
                 self.screen = Screen::ChatSettings;
+                return;
+            }
+            Set::Download if k == Key::Ok => {
+                self.start_dl(None);
                 return;
             }
             Set::WatchHistory => {
@@ -166,15 +175,26 @@ impl App {
             }
             Set::Language => {
                 let val = match self.prefs.language {
-                    Language::System => match self.sys_lang {
-                        Lang::EsEs => tr("System (Español)").into(),
-                        Lang::En => tr("System (English)").into(),
-                    },
-                    Language::English => "English".into(),
-                    Language::Spanish => "Español (España)".into(),
+                    Language::System => trf("System ({0})", &[self.sys_lang.native_name()]),
+                    Language::English => Lang::En.native_name().into(),
+                    Language::Spanish => Lang::EsEs.native_name().into(),
+                    Language::Russian => Lang::Ru.native_name().into(),
+                    Language::French => Lang::Fr.native_name().into(),
                 };
                 (tr("Language"), val, tr("The language of the app's texts. System follows the TV.").into())
             }
+            Set::ButtonStyle => match self.prefs.button_style {
+                ButtonStyle::Icons => (
+                    tr("Button Style"),
+                    tr("Icons").into(),
+                    tr("Buttons and top tabs show icons; focused buttons show their name.").into(),
+                ),
+                ButtonStyle::Text => (
+                    tr("Button Style"),
+                    tr("Text").into(),
+                    tr("Buttons and top tabs show text labels, as in Twitch's TV app.").into(),
+                ),
+            },
             Set::Quality => match self.prefs.remembered_quality {
                 None => (tr("Remembered Quality"), tr("Auto").into(), tr("New streams start at Auto: no quality is remembered.").into()),
                 Some(q) => {
@@ -202,6 +222,15 @@ impl App {
             } else {
                 tr("On a channel's page, the header covers its live preview while you browse its videos, as in Twitch's TV app.").into()
             }),
+            Set::PipOnBack => {
+                if !crate::plane::available() {
+                    (tr("PiP on Back"), tr("Off").into(), tr("This TV has no Picture-in-Picture (it needs webOS 5 or later).").into())
+                } else if self.prefs.pip_on_back {
+                    (tr("PiP on Back"), tr("On").into(), tr("Back in a player shrinks it into the mini-player; Go Back on screen still leaves it.").into())
+                } else {
+                    (tr("PiP on Back"), tr("Off").into(), tr("Back in a player leaves it, as in Twitch's TV app.").into())
+                }
+            }
             // bolli settings.ts FAV_PREVIEWS.
             Set::FavPreviews => (tr("Favorites Previews"), on(self.prefs.favorite_previews), if self.prefs.favorite_previews {
                 tr("On Favorites, a past broadcast plays in its tile, with sound, once focus rests on it.").into()
@@ -209,6 +238,11 @@ impl App {
                 tr("Favorites shows pictures only; OK still starts a past broadcast at once.").into()
             }),
             Set::Chat => (tr("Live Chat"), String::new(), crate::chatset::summary(&self.prefs)),
+            Set::Download => (
+                tr("Download from Phone"),
+                String::new(),
+                tr("OK shows a QR code: paste a Twitch video or clip link on your phone to download it.").into(),
+            ),
             // bolli settings.ts HISTORY, CLEAR, LIVE_ROW, ALL_ROW (docs/SETTINGS.md).
             Set::WatchHistory => match self.prefs.history_mode {
                 HistoryMode::Favorites => (tr("Watch History"), tr("In Favorites").into(), tr("What you watched, in a Continue Watching row at the top of Favorites. Kept only on this TV.").into()),
@@ -220,11 +254,12 @@ impl App {
             } else {
                 let n = self.history.len();
                 let ns = n.to_string();
-                if n == 1 {
-                    trf("Takes everything out of Watch History ({0} item). OK asks first.", &[&ns])
-                } else {
-                    trf("Takes everything out of Watch History ({0} items). OK asks first.", &[&ns])
-                }
+                trn(
+                    "Takes everything out of Watch History ({0} item). OK asks first.",
+                    "Takes everything out of Watch History ({0} items). OK asks first.",
+                    n as u64,
+                    &[&ns],
+                )
             }),
             Set::LiveRow => (tr("Live Now Row"), on(self.prefs.favorites_live_row), if self.prefs.favorites_live_row {
                 tr("Favorites shows the favorites that are live in a row of their own.").into()

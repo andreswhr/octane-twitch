@@ -15,13 +15,23 @@ impl App {
         self.tick_preview(player, catalog);
         self.tick_retry(catalog);
         self.tick_chat_watch(player);
-        if self.screen == Screen::Player {
+        if self.screen == Screen::Player || self.pip.is_some() {
             self.tick_player(player, catalog);
         }
         self.tick_signin(catalog);
         self.tick_refresh(catalog);
         self.tick_scroll(dt);
         self.update_tick(player);
+        if let Some(dl) = &self.dl {
+            if self.screen != Screen::Qr {
+                self.dl = None;
+            } else if !dl.alive() {
+                self.dl = None;
+                self.qr_page = None;
+                self.screen = self.qr_back;
+                self.toast(tr("The download page closed after 10 minutes."));
+            }
+        }
     }
 
     /// True while on the player screen and no keyboard/modal expects pointer input.
@@ -59,7 +69,7 @@ impl App {
         }
         // Kept while the gate shows: it is told once the gate is passed (no address follows a failure).
         if let Some((id, f)) = self.failed.take_if(|_| !matches!(self.gating, Gating::Shown(_))) {
-            if self.playing.as_ref().is_some_and(|c| c.id == id) && matches!(self.screen, Screen::Player | Screen::Ended) {
+            if self.playing.as_ref().is_some_and(|c| c.id == id) && (matches!(self.screen, Screen::Player | Screen::Ended) || self.pip.is_some()) {
                 self.show_failure(f, player);
             }
         }
@@ -117,10 +127,14 @@ impl App {
         // (the player's own pages over it keep its chat and watch time: options, a QR page, Not interested, the chat's
         // settings opened from it)
         let in_player = self.screen == Screen::Player
-            || (self.playing.is_some() && matches!(self.screen, Screen::Options | Screen::Qr | Screen::NotInterested | Screen::ChatSettings));
+            || (self.playing.is_some()
+                && self.pip.is_none()
+                && matches!(self.screen, Screen::Options | Screen::Qr | Screen::NotInterested | Screen::ChatSettings));
+        let watching = in_player || self.pip.is_some();
+        let watch_login = self.playing.as_ref().filter(|c| c.kind == Kind::Stream && watching).map(|c| c.id.clone());
         let live_login = self.playing.as_ref().filter(|c| c.kind == Kind::Stream && in_player).map(|c| c.id.clone());
         // Watch time and points for the live stream playing, signed in (watch.rs).
-        match live_login.clone().zip(self.account.as_ref()) {
+        match watch_login.zip(self.account.as_ref()) {
             Some((login, _)) => {
                 if self.watch.as_ref().is_none_or(|w| w.channel != login) {
                     self.watch = account.as_ref().map(|(_, token)| Watch::start(&login, token.clone(), self.prefs.claim_points_bonus));
@@ -130,7 +144,7 @@ impl App {
                     w.claim.store(self.prefs.claim_points_bonus, std::sync::atomic::Ordering::Relaxed);
                     if let Some(p) = w.tick() {
                         let ps = p.to_string();
-                        self.toast(&trf("+{0} channel points", &[&ps]));
+                        self.toast(&trn("+{0} channel point", "+{0} channel points", p, &[&ps]));
                     }
                 }
             }
@@ -167,7 +181,9 @@ impl App {
             }
             None => {
                 self.chat = None;
-                if !self.place_preview() {
+                if self.pip.is_some() {
+                    self.place_video();
+                } else if !self.place_preview() {
                     crate::plane::full();
                 }
             }
@@ -204,7 +220,7 @@ impl App {
                 }
             }
         }
-        if self.dim_pending && player.phase == Phase::Playing {
+        if self.dim_pending && player.phase == Phase::Playing && self.pip.is_none() {
             self.dim_pending = false;
             self.show_overlay();
         }
@@ -226,7 +242,7 @@ impl App {
             self.kept_at = Instant::now();
             self.keep_position(player);
         }
-        if player.paused || self.compose.is_some() {
+        if (player.paused || self.compose.is_some()) && self.pip.is_none() {
             self.show_overlay();
         }
         if Instant::now() >= self.overlay_until {
@@ -241,15 +257,23 @@ impl App {
                     self.resume.retain(|e| e.id != id);
                     self.save_resume();
                 }
-                self.show_prompt(tr("Watch Again?"), "", vec![(tr("Yes, watch it again").into(), Act::Again), (tr("No, go back to profile").into(), Act::Profile)]);
+                if self.pip.is_some() {
+                    self.close_pip(player, Some(tr("Playback ended")));
+                } else {
+                    self.show_prompt(tr("Watch Again?"), "", vec![(tr("Yes, watch it again").into(), Act::Again), (tr("No, go back to profile").into(), Act::Profile)]);
+                }
             }
             Phase::Ended => {
-                let name = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
-                self.show_prompt(
-                    tr("This stream has ended."),
-                    &trf("{0} is offline now.", &[&name]),
-                    vec![(trf("Go to {0}'s profile", &[&name]), Act::Profile), (tr("Go to home").into(), Act::Home)],
-                );
+                if self.pip.is_some() {
+                    self.close_pip(player, Some(tr("This stream has ended.")));
+                } else {
+                    let name = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
+                    self.show_prompt(
+                        tr("This stream has ended."),
+                        &trf("{0} is offline now.", &[&name]),
+                        vec![(trf("Go to {0}'s profile", &[&name]), Act::Profile), (tr("Go to home").into(), Act::Home)],
+                    );
+                }
             }
             Phase::Failed => {
                 // Live: why usher refused the channel (Subscribers Only…); a video's or clip's own failure comes from

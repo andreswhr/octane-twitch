@@ -83,7 +83,7 @@ impl App {
                 player.resume();
             }
             Key::Back if shown && !player.paused => self.overlay_until = Instant::now(),
-            Key::Back => self.leave_player(player),
+            Key::Back => self.back_out(player),
             _ => self.show_overlay(),
         }
     }
@@ -107,7 +107,7 @@ impl App {
     pub(super) fn live_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         let shown = Instant::now() < self.overlay_until;
         if k == Key::Back && !shown {
-            self.leave_player(player);
+            self.back_out(player);
             return;
         }
         if let Some((mut text, kb)) = self.compose.take() {
@@ -141,7 +141,7 @@ impl App {
         }
         match k {
             Key::Back if shown => self.overlay_until = Instant::now(),
-            Key::Back => self.leave_player(player),
+            Key::Back => self.back_out(player),
             // Bolli's live rewind: Left with the overlay hidden, or on the knob, goes back into the broadcast;
             // Up or Down with it hidden show it with focus on the knob.
             Key::Rewind => {
@@ -168,6 +168,7 @@ impl App {
         self.orbs.push(OrbPush::Ok, 1.0);
         match card.kind {
             Kind::Stream => {
+                self.close_pip(player, None);
                 self.back_to = self.screen;
                 self.play_live(&card.id, player, catalog);
                 self.playing = Some(card);
@@ -194,6 +195,7 @@ impl App {
 
     /// A past broadcast or clip: its address is asked on the worker, the player shows Loading meanwhile.
     pub(super) fn play_card(&mut self, card: Card, player: &mut Player, catalog: &Catalog) {
+        self.close_pip(player, None);
         if self.screen != Screen::Player && self.screen != Screen::Ended {
             self.back_to = self.screen;
         }
@@ -324,6 +326,9 @@ impl App {
         if kind == Kind::Video {
             v.push(Opt::ReportVideo);
         }
+        if (kind == Kind::Video && !self.vod_rec) || kind == Kind::Clip {
+            v.push(Opt::Download);
+        }
         v.push(Opt::ReportChannel);
         v.push(Opt::NotInterested);
         v
@@ -333,6 +338,7 @@ impl App {
         match o {
             Opt::ChatSettings => (tr("Chat Settings"), tr("Where the chat shows and how it looks")),
             Opt::ReportVideo => (tr("Report Video"), tr("Is this video violating ToS? Tell us about it!")),
+            Opt::Download => (tr("Download to Your Phone"), tr("Get this video on your phone, straight from Twitch")),
             Opt::ReportChannel => (tr("Report Channel"), tr("Is this channel violating ToS? Tell us about it!")),
             Opt::NotInterested => (tr("Not interested in this channel?"), tr("We won't recommend it to you anymore")),
         }
@@ -358,11 +364,31 @@ impl App {
                 }
                 Some(Opt::ReportVideo) => {
                     let id = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
-                    self.open_qr(tr("Report Video?"), tr("Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser"), &format!("https://www.twitch.tv/videos/{id}"));
+                    self.open_qr(
+                        tr("Report Video?"),
+                        tr("Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser"),
+                        &format!("https://www.twitch.tv/videos/{id}"),
+                        Screen::Options,
+                    );
+                }
+                Some(Opt::Download) => {
+                    let target = self.playing.as_ref().and_then(|c| match c.kind {
+                        Kind::Video => Some(ot_core::dlserve::Target::Video(c.id.clone())),
+                        Kind::Clip => Some(ot_core::dlserve::Target::Clip(c.id.clone())),
+                        _ => None,
+                    });
+                    if target.is_some() {
+                        self.start_dl(target);
+                    }
                 }
                 Some(Opt::ReportChannel) => {
                     let login = self.play_login();
-                    self.open_qr(tr("Report Channel?"), tr("Scan the QR code to open the reporting flow on your mobile device"), &format!("https://www.twitch.tv/{login}/report"));
+                    self.open_qr(
+                        tr("Report Channel?"),
+                        tr("Scan the QR code to open the reporting flow on your mobile device"),
+                        &format!("https://www.twitch.tv/{login}/report"),
+                        Screen::Options,
+                    );
                 }
                 Some(Opt::NotInterested) => {
                     if self.account.is_none() {
@@ -393,10 +419,48 @@ impl App {
         self.show_overlay();
     }
 
-    pub(super) fn open_qr(&mut self, title: &str, text: &str, url: &str) {
+    pub(super) fn open_qr(&mut self, title: &str, text: &str, url: &str, back: Screen) {
         if let Ok(q) = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium) {
             self.qr_page = Some((title.into(), text.into(), url.into(), q));
+            self.qr_back = back;
             self.screen = Screen::Qr;
+        }
+    }
+
+    /// Starts the ephemeral LAN download server and opens its QR page (Settings or player Options).
+    pub(super) fn start_dl(&mut self, target: Option<ot_core::dlserve::Target>) {
+        if ot_core::dlserve::local_ip().is_none() {
+            self.toast(tr("This TV isn't on a local network."));
+            return;
+        }
+        let dl_log: ot_core::server::Log = std::sync::Arc::new(|s| crate::log(s));
+        let srv = match ot_core::dlserve::DlServer::start(self.auth_token.clone(), Duration::from_secs(600), dl_log) {
+            Ok(s) => s,
+            Err(e) => {
+                crate::log(&format!("dl: start error: {e:#}"));
+                self.toast(tr("The download page couldn't start."));
+                return;
+            }
+        };
+        let url = match &target {
+            Some(ot_core::dlserve::Target::Video(id)) => format!("{}v/{id}", srv.url),
+            Some(ot_core::dlserve::Target::Clip(slug)) => format!("{}c/{slug}", srv.url),
+            None => srv.url.clone(),
+        };
+        self.dl = Some(srv);
+        match target {
+            None => self.open_qr(
+                tr("Download a Video"),
+                tr("Scan the QR code with a phone on this TV's network, then paste a Twitch video or clip link."),
+                &url,
+                Screen::Settings,
+            ),
+            Some(_) => self.open_qr(
+                tr("Download to Your Phone"),
+                tr("Scan the QR code with a phone on this TV's network. Keep this page open while a single file downloads."),
+                &url,
+                Screen::Options,
+            ),
         }
     }
 
@@ -416,6 +480,14 @@ impl App {
     /// Where the picture goes with the chat shown: in the room the chat leaves it, 16:9 in its middle (bolli
     /// chat-choice.ts `video`); over the video, or zoomed past the screen (a strip's Fill), the whole screen.
     pub(super) fn video_rect(&self) -> Rect {
+        if self.pip.is_some() && self.screen != Screen::Player {
+            return if self.pip_visible() {
+                Rect::new(PIP_RECT.0, PIP_RECT.1, PIP_RECT.2, PIP_RECT.3)
+            } else {
+                // Hidden behind QR/News/ChatSettings/Ended: keep audio running under a 1x1 plane.
+                Rect::new(0.0, 0.0, 1.0, 1.0)
+            };
+        }
         let look = self.chat_look();
         let v = look.layout.video;
         if self.chat.is_none() || look.over || v.y < 0.0 || v.y + v.h > H {
@@ -469,6 +541,17 @@ impl App {
         if self.recording_failed(player) {
             return;
         }
+        if self.pip.is_some() {
+            let live = self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
+            let name = self.play_login();
+            let msg = if live && f == Failure::Offline {
+                tr("This stream has ended.")
+            } else {
+                gate::failure_prompt(f, live, &name).0
+            };
+            self.close_pip(player, Some(msg));
+            return;
+        }
         player.stop();
         let live = self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
         let name = self.play_login();
@@ -484,6 +567,64 @@ impl App {
         buttons.push((tr("Go Back").to_string(), Act::Back));
         self.prompt = Prompt { title: title.into(), lines: lines.into_iter().map(|l| (l, false)).collect(), buttons, focus: 0, no_art: false };
         self.screen = Screen::Ended;
+    }
+
+    /// Shrinks the active playback into the in-app PiP mini-player and returns to `back_to`.
+    pub(super) fn enter_pip(&mut self) {
+        if self.compose.take().is_some() {
+            unsafe { crate::ffi::SDL_StopTextInput() };
+        }
+        self.chat = None;
+        self.qmenu = None;
+        self.unf_box = None;
+        self.skip_muted = None;
+        let from = if self.back_to == Screen::Player { Screen::Home } else { self.back_to };
+        self.pip = Some(PipState { from });
+        self.screen = from;
+        self.orbs.push(OrbPush::Back, 1.0);
+    }
+
+    /// Restores the in-app PiP mini-player back to full-screen `Screen::Player`.
+    pub(super) fn leave_pip_to_player(&mut self) {
+        if self.pip.take().is_some() {
+            let menu_len = self.menu_items().len();
+            if self.menu > menu_len {
+                self.menu = menu_len;
+            }
+            self.screen = Screen::Player;
+            self.show_overlay();
+        }
+    }
+
+    /// Stops and closes the in-app PiP mini-player without changing `self.screen`.
+    pub(super) fn close_pip(&mut self, player: &mut Player, toast: Option<&str>) {
+        if self.pip.is_none() {
+            return;
+        }
+        self.keep_position(player);
+        self.stalls.wd.reset_for_channel();
+        self.rw.behind = None;
+        player.stop();
+        self.pip = None;
+        self.playing = None;
+        let menu_len = self.menu_items().len();
+        if self.menu > menu_len {
+            self.menu = menu_len;
+        }
+        crate::plane::full();
+        if let Some(msg) = toast {
+            self.toast(msg);
+        }
+    }
+
+    /// The Back key's way out of a player: into the mini-player when Settings' PiP on Back is on (and this TV has the
+    /// video plane), else out of it.
+    pub(super) fn back_out(&mut self, player: &mut Player) {
+        if self.prefs.pip_on_back && crate::plane::available() && self.playing.is_some() && self.gating == Gating::Open {
+            self.enter_pip();
+        } else {
+            self.leave_player(player);
+        }
     }
 
     pub(super) fn leave_player(&mut self, player: &mut Player) {

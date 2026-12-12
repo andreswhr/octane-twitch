@@ -8,7 +8,7 @@
 use crate::catalog::{self, Ask, Card, Catalog, Kind, Msg, Row};
 use crate::chat::{ChatPanel, Look};
 use crate::chatlayout::Rect;
-use crate::prefs::{Language, Prefs, QualityPref, StartPage};
+use crate::prefs::{ButtonStyle, Language, Prefs, QualityPref, StartPage};
 use crate::watch::Watch;
 use crate::player::{Phase, Player};
 use crate::signin::{self, SignIn};
@@ -22,7 +22,7 @@ use crate::ui::text::{Text, Weight};
 use std::time::{Duration, Instant};
 use ot_core::browse::{ChannelInfo, SuggestKind, Suggestion};
 use ot_core::gate::{self, Failure, GateInfo};
-use ot_core::i18n::{self, tr, trf, Lang};
+use ot_core::i18n::{self, tr, trf, trn, Lang};
 use ot_core::vodplay::{self, ResumeEntry, SeekTrack};
 use ot_core::favorites::{self as favcore, FavoriteState, FavoritesList, FeedCache, LatestFeed};
 use ot_core::history::{self as hist, HistoryAnswer, WatchHistory};
@@ -63,6 +63,16 @@ const SURFACE_HI: Color = rgba(46, 42, 64, 235);
 const TEXT: Color = rgba(244, 244, 248, 255);
 const MUTED: Color = rgba(180, 180, 194, 255);
 const LIVE: Color = rgba(235, 38, 48, 255);
+
+/// In-app Picture-in-Picture mini-player rect (480x270 bottom-right with 56 px margin).
+pub(super) const PIP_RECT: (f32, f32, f32, f32) = (1384.0, 754.0, 480.0, 270.0);
+
+/// Active in-app PiP session state (`self.chat_on` stays untouched so returning reopens chat if enabled).
+#[derive(Clone, Copy, Debug)]
+struct PipState {
+    #[allow(dead_code)]
+    from: Screen,
+}
 
 /// The top menu (bolli menu.ts): Favorites after Home, and History before it with Watch History on its own page.
 const MENU_ALL: [&str; 6] = ["Home", "History", "Favorites", "Following", "Browse", "Search"];
@@ -154,12 +164,15 @@ enum Set {
     StartPage,
     Accent,
     Language,
+    ButtonStyle,
     Mature,
     Quality,
     AdsNotice,
     StartDim,
     KeepPreview,
+    PipOnBack,
     Chat,
+    Download,
     WatchHistory,
     ClearHistory,
     LiveRow,
@@ -170,11 +183,12 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 19] = [
+const SETTINGS: [Set; 22] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
     Set::Language,
+    Set::ButtonStyle,
     Set::WatchHistory,
     Set::ClearHistory,
     Set::Mature,
@@ -182,7 +196,9 @@ const SETTINGS: [Set; 19] = [
     Set::AdsNotice,
     Set::StartDim,
     Set::KeepPreview,
+    Set::PipOnBack,
     Set::Chat,
+    Set::Download,
     Set::LiveRow,
     Set::AllRow,
     Set::FavPreviews,
@@ -295,7 +311,17 @@ enum Hit {
     Hold(usize),
     /// Home's circular refresh button beside the brand pill.
     Refresh,
+    /// In-app PiP mini-player frame and its top-right expand/close buttons.
+    Pip,
+    PipExpand,
+    PipClose,
     Back,
+}
+
+/// Shared button appearance across player overlay, channel page, and back buttons.
+pub(super) enum BtnLook {
+    Icon(Icon, &'static str),
+    Text(String),
 }
 
 /// The player's buttons at the right of its overlay (bolli player.ts: Follow, then quality and chat).
@@ -311,6 +337,8 @@ enum OvBtn {
     Chat,
     /// Writing in the live chat.
     Say,
+    /// In-app Picture-in-Picture mini-player (webOS 5+ exported window only).
+    Pip,
 }
 
 /// Where focus is on a player (bolli player.ts LINKS): Go Back, a video's track, the avatar, or a button.
@@ -327,6 +355,7 @@ enum PlFocus {
 enum Opt {
     ChatSettings,
     ReportVideo,
+    Download,
     ReportChannel,
     NotInterested,
 }
@@ -490,6 +519,7 @@ pub struct App {
     // Player
     back_to: Screen,
     playing: Option<Card>,
+    pip: Option<PipState>,
     overlay_until: Instant,
     toast: Option<Toast>,
     lift: f32,
@@ -582,6 +612,9 @@ pub struct App {
     /// The options page: its focused row (None: Go Back), and a QR page over it (title, text, address, code).
     opt_focus: Option<usize>,
     qr_page: Option<(String, String, String, qrcodegen::QrCode)>,
+    qr_back: Screen,
+    /// Ephemeral LAN download server, alive only while its QR page is open.
+    dl: Option<ot_core::dlserve::DlServer>,
     /// Not interested's "Are you sure?" (its focused button).
     ni_focus: usize,
     /// Where Settings › Live Chat goes back to (Settings, or the player from its options).
@@ -604,6 +637,9 @@ pub struct App {
     /// The pointer's places this frame, and whether it leads (arrows hand back to the focus' own scrolling).
     hits: std::cell::RefCell<Vec<(f32, f32, f32, f32, Hit)>>,
     pointer_on: bool,
+    ptr_pos: Option<(f32, f32)>,
+    /// Frozen top-bar tab widths while the pointer hovers inside the capsule (`(cap_x, cap_y, total_w, cap_h, widths)`).
+    tab_w_frozen: Option<(f32, f32, f32, f32, Vec<f32>)>,
     prefs: Prefs,
     set_focus: usize,
     /// Watch time and channel points of the live stream playing (signed in).
@@ -663,6 +699,8 @@ impl App {
             nav_stretch: 0.0,
             nav_dir: 1.0,
             nav_init: false,
+            ptr_pos: None,
+            tab_w_frozen: None,
             browse: Vec::new(),
             browse_focus: 0,
             browse_scroll: 0.0,
@@ -683,6 +721,7 @@ impl App {
             searching: false,
             back_to: Screen::Home,
             playing: None,
+            pip: None,
             overlay_until: Instant::now(),
             toast: None,
             lift: 1.0,
@@ -743,6 +782,8 @@ impl App {
             clip_video: None,
             opt_focus: Some(0),
             qr_page: None,
+            qr_back: Screen::Options,
+            dl: None,
             ni_focus: 0,
             chatset_back: Screen::Settings,
             follow_ask: None,
@@ -1092,6 +1133,7 @@ impl App {
                 self.start_overlay();
             }
             Act::SignIn => {
+                self.close_pip(player, None);
                 player.stop();
                 self.playing = None;
                 self.gating = Gating::Open;
@@ -1209,12 +1251,27 @@ impl App {
         }
     }
 
+    /// True when the in-app PiP mini-player should be punched and drawn on the current screen.
+    pub(super) fn pip_visible(&self) -> bool {
+        self.pip.is_some()
+            && matches!(
+                self.screen,
+                Screen::Home
+                    | Screen::Following
+                    | Screen::Favorites
+                    | Screen::History
+                    | Screen::Browse
+                    | Screen::Search
+                    | Screen::Category
+                    | Screen::Channel
+                    | Screen::Settings
+                    | Screen::Profile
+            )
+    }
+
     pub fn draw(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, player: &Player) {
         self.hits.borrow_mut().clear();
         self.ov_drawn.set(false);
-        if matches!(self.screen, Screen::Category | Screen::Channel | Screen::SignIn) {
-            self.hit(56.0, 34.0, 180.0, 60.0, Hit::Back);
-        }
         self.sync_theme_and_glass(g, img);
         match self.screen {
             Screen::Home => self.draw_home(g, t, img),
@@ -1242,6 +1299,9 @@ impl App {
             Screen::Profile => self.draw_profile(g, t),
         }
         self.draw_hold(g, t);
+        if self.pip_visible() {
+            self.draw_pip(g, t, player);
+        }
         if let Some(to) = &self.toast {
             if Instant::now() < to.until {
                 let right = if self.chat.is_some() && self.screen == Screen::Player { self.video_rect().x + self.video_rect().w } else { W };

@@ -214,7 +214,7 @@ impl App {
                 g.rrect(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, rgba(16, 14, 22, 185));
                 g.ring(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, 1.0, rgba(255, 255, 255, 42));
                 t.draw(g, &len, cx + 23.0, cy + 16.0, 17, Weight::Bold, TEXT);
-                let v = trf("{0} views", &[&catalog::count(c.viewers)]);
+                let v = catalog::views(c.viewers);
                 let vw = t.measure(&v, 18, Weight::Bold) + 22.0;
                 g.rrect(cx + 12.0, cy + ch - 40.0, vw, 28.0, 14.0, rgba(14, 13, 22, 180));
                 t.draw(g, &v, cx + 23.0, cy + ch - 36.0, 18, Weight::Bold, TEXT);
@@ -314,7 +314,7 @@ impl App {
                     t.draw(g, line, LEFT, y0 + 50.0 + i as f32 * 56.0, 44, Weight::Bold, TEXT);
                 }
                 g.circle(LEFT + 5.0, y0 + 192.0, 4.5, acc.acc2);
-                let line = trf("{0}  •  {1}  •  {2} views  •  {3}", &[&c.login, &catalog::clock(c.length), &catalog::count(c.viewers), &c.date]);
+                let line = format!("{}  •  {}  •  {}  •  {}", c.login, catalog::clock(c.length), catalog::views(c.viewers), c.date);
                 t.draw(g, &line, LEFT + 18.0, y0 + 178.0, 25, Weight::Regular, MUTED);
             }
         }
@@ -581,12 +581,10 @@ impl App {
 
     pub(super) fn draw_category(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images) {
         let acc = self.accent.cur;
-        let btex = self.glass_bg.tex_id();
         self.draw_backdrop(g, img, true, 0.65);
 
-        // Floating glass Back pill + Category heading.
-        glass::lglass_liquid(g, btex, 56.0, 34.0, 152.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-        t.draw_centered(g, tr("‹  Back"), 56.0 + 76.0, 46.0, 24, Weight::Bold, TEXT);
+        // Floating glass Back button + Category heading.
+        self.draw_back_btn(g, t, 56.0, 34.0, tr("‹  Back"), false, true);
 
         t.draw(g, &self.cat_name, LEFT, 108.0, 52, Weight::Bold, TEXT);
         g.circle(LEFT + 5.0, 186.0, 4.5, acc.acc2);
@@ -651,7 +649,7 @@ impl App {
         }
     }
 
-    pub(super) fn draw_channel(&self, g: &mut Gfx, t: &mut Text, img: &mut Images, moving: bool) {
+    pub(super) fn draw_channel(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, moving: bool) {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.draw_backdrop(g, img, true, 0.80);
@@ -659,9 +657,10 @@ impl App {
         let up = ((900.0 - self.ch_rows_y) / 540.0).clamp(0.0, 1.0);
         let raised = self.preview_rect().filter(|_| self.ch_in_rows);
         if up > 0.5 {
+            if self.channel.is_some() {
+                self.draw_back_btn(g, t, 56.0, 34.0, tr("‹  Go Back"), false, true);
+            }
             if let Some(c) = &self.channel {
-                glass::lglass_liquid(g, btex, 56.0, 34.0, 174.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-                t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
                 if let Some(tex) = img.get(&c.avatar) {
                     g.image(tex, LEFT, 120.0, 88.0, 88.0, 44.0, 0xffffffff);
                 }
@@ -682,8 +681,7 @@ impl App {
             return;
         }
 
-        glass::lglass_liquid(g, btex, 56.0, 34.0, 174.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-        t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 46.0, 24, Weight::Bold, TEXT);
+        self.draw_back_btn(g, t, 56.0, 34.0, tr("‹  Go Back"), false, true);
 
         let Some(c) = &self.channel else {
             if self.failed_shown() {
@@ -720,7 +718,7 @@ impl App {
         }
 
         t.draw(g, &c.display_name, x, ay + 48.0, 56, Weight::Bold, TEXT);
-        let fol = trf("{0} followers", &[&catalog::count(c.followers)]);
+        let fol = trn("{0} follower", "{0} followers", c.followers, &[&catalog::count(c.followers)]);
         g.circle(x + 5.0, ay + 136.0, 4.5, acc.acc2);
         t.draw(g, &fol, x + 18.0, ay + 122.0, 26, Weight::Regular, MUTED);
 
@@ -734,19 +732,50 @@ impl App {
         let (px, py, pw, ph) = super::preview::PV_BOX;
         self.draw_preview_box(g, t, img, (px, py, pw, ph), moving);
 
-        // The buttons: Follow (signed in) and Watch, the focused one lit.
+        // The buttons: Follow (signed in), Favorite, and Watch, the focused one lit.
         let btns = self.ch_buttons();
         let fi = self.ch_btn.min(btns.len() - 1);
-        let fav_label = if self.favs.contains(&c.id) { tr("★  Favorited") } else { tr("☆  Favorite") };
-        let follow_label = if c.followed == Some(true) { tr("Unfollow") } else { tr("Follow") };
-        let fav_x = if btns.contains(&ChBtn::Follow) { x + t.measure(follow_label, 27, Weight::Bold) + 72.0 + 20.0 } else { x };
-        for (i, b) in btns.iter().enumerate() {
-            let (label, bx, by) = match b {
-                ChBtn::Follow => (follow_label, x, ay + 176.0),
-                ChBtn::Favorite => (fav_label, fav_x, ay + 176.0),
-                ChBtn::Watch => (if c.live.is_some() { tr("Watch Live") } else { tr("Watch Latest Video") }, px, py + ph + 28.0),
-            };
-            let w = t.measure(label, 27, Weight::Bold) + 72.0;
+        let is_fav = self.favs.contains(&c.id);
+        let is_followed = c.followed == Some(true);
+        let is_ch_live = c.live.is_some();
+        let ch_look = |b: ChBtn| -> BtnLook {
+            match self.prefs.button_style {
+                ButtonStyle::Icons => match b {
+                    ChBtn::Follow => if is_followed { BtnLook::Icon(Icon::HeartFilled, tr("Unfollow")) } else { BtnLook::Icon(Icon::Heart, tr("Follow")) },
+                    ChBtn::Favorite => if is_fav { BtnLook::Icon(Icon::StarFilled, tr("Favorited")) } else { BtnLook::Icon(Icon::Star, tr("Favorite")) },
+                    ChBtn::Watch => BtnLook::Icon(Icon::Play, if is_ch_live { tr("Watch Live") } else { tr("Watch Latest Video") }),
+                },
+                ButtonStyle::Text => match b {
+                    ChBtn::Follow => BtnLook::Text(if is_followed { tr("Unfollow") } else { tr("Follow") }.into()),
+                    ChBtn::Favorite => BtnLook::Text(if is_fav { tr("★  Favorited") } else { tr("☆  Favorite") }.into()),
+                    ChBtn::Watch => BtnLook::Text(if is_ch_live { tr("Watch Live") } else { tr("Watch Latest Video") }.into()),
+                },
+            }
+        };
+        let follow_w = match ch_look(ChBtn::Follow) {
+            BtnLook::Icon(_, _) => 66.0,
+            BtnLook::Text(ref s) => t.measure(s, 27, Weight::Bold) + 72.0,
+        };
+        let fav_x = if btns.contains(&ChBtn::Follow) { x + follow_w + 20.0 } else { x };
+        let specs: Vec<(usize, BtnLook, f32, f32, f32)> = btns
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let look = ch_look(*b);
+                let (bx, by) = match b {
+                    ChBtn::Follow => (x, ay + 176.0),
+                    ChBtn::Favorite => (fav_x, ay + 176.0),
+                    ChBtn::Watch => (px, py + ph + 28.0),
+                };
+                let w = match &look {
+                    BtnLook::Icon(_, _) => 66.0,
+                    BtnLook::Text(s) => t.measure(s, 27, Weight::Bold) + 72.0,
+                };
+                (i, look, bx, by, w)
+            })
+            .collect();
+        let ch_live = c.live.clone();
+        for (i, look, bx, by, w) in specs {
             self.hit(bx, by, w, 66.0, Hit::ChBtn(i));
             let focused = i == fi;
             if focused {
@@ -754,10 +783,25 @@ impl App {
             } else {
                 glass::lglass_liquid(g, btex, bx, by, w, 66.0, 33.0, 0.9, 0.25, i as i32 + 1, self.time_s, &acc);
             }
-            t.draw_centered(g, label, bx + w / 2.0, by + 17.0, 27, Weight::Bold, if focused { acc.fg } else { TEXT });
+            let fg = if focused { acc.fg } else { TEXT };
+            match look {
+                BtnLook::Icon(icon, tip) => {
+                    self.icons.draw(g, icon, bx + 17.0, by + 17.0, 32.0, fg);
+                    if focused {
+                        let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
+                        let tx = (bx + w / 2.0 - tw / 2.0).clamp(LEFT, W - 56.0 - tw);
+                        let ty = by - 44.0;
+                        glass::lglass_shell(g, tx, ty, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
+                        t.draw_centered(g, tip, tx + tw / 2.0, ty + 6.0, 20, Weight::Bold, TEXT);
+                    }
+                }
+                BtnLook::Text(label) => {
+                    t.draw_centered(g, &label, bx + w / 2.0, by + 17.0, 27, Weight::Bold, fg);
+                }
+            }
         }
 
-        if let Some(s) = &c.live {
+        if let Some(s) = &ch_live {
             let title = t.fit(&s.title, 28, Weight::Bold, 1600.0);
             t.draw(g, &title, 128.0, 748.0, 28, Weight::Bold, TEXT);
             g.circle(133.0, 808.0, 4.5, acc.acc2);
@@ -768,13 +812,12 @@ impl App {
         }
     }
 
-    pub(super) fn draw_signin(&self, g: &mut Gfx, t: &mut Text) {
+    pub(super) fn draw_signin(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.orbs.draw(g, 1.05, &acc);
 
-        glass::lglass_liquid(g, btex, 56.0, 34.0, 152.0, 52.0, 26.0, 0.92, 0.14, 1, self.time_s, &acc);
-        t.draw_centered(g, tr("‹  Back"), 56.0 + 76.0, 46.0, 24, Weight::Bold, TEXT);
+        self.draw_back_btn(g, t, 56.0, 34.0, tr("‹  Back"), false, true);
 
         // Left frosted glass welcome + code card.
         glass::lglass_liquid(g, btex, 96.0, 160.0, 920.0, 760.0, 32.0, 0.96, 0.42, 0, self.time_s, &acc);

@@ -227,22 +227,6 @@ pub fn lglass_nav_pill(g: &mut Gfx, backdrop_tex: GLuint, x: f32, y: f32, w: f32
     g.ring(px + 1.5, py + 1.5, sw - 3.0, sh - 3.0, (r - 1.5).max(0.0), 1.0, rgba(255, 255, 255, (32.0 * a) as u8));
 }
 
-/// Clean geometric magnifying-glass icon drawn with SDF primitives.
-pub fn draw_search_icon(g: &mut Gfx, cx: f32, cy: f32, size: f32, col: Color) {
-    let r = size * 0.34;
-    let ox = cx - size * 0.08;
-    let oy = cy - size * 0.08;
-    g.ring(ox - r, oy - r, r * 2.0, r * 2.0, r, 3.0, col);
-    // Diagonal handle via 4 tiny overlapping circles (clean anti-aliased stroke at 45 deg).
-    let start = r * 0.72;
-    let len = size * 0.24;
-    for i in 0..=4 {
-        let t = i as f32 / 4.0;
-        let d = start + len * t;
-        g.circle(ox + d * 0.707, oy + d * 0.707, 1.9, col);
-    }
-}
-
 /// Clean geometric user silhouette icon.
 pub fn draw_user_icon(g: &mut Gfx, cx: f32, cy: f32, size: f32, col: Color) {
     let hr = size * 0.20;

@@ -132,6 +132,32 @@ pub fn vod_master_url(video_id: &str, t: &Token, high: bool) -> String {
     format!("{USHER}/vod/{}.m3u8?{}", enc(video_id), q.join("&"))
 }
 
+/// A video's playlist and its text: the TV app's token as a guest first (bolli playback.ts), usher's /vod/ address
+/// asked once, and when usher or the token refuses it, again with the account (bolli session.ts, next: account:
+/// subscriber-only videos). A refusal comes with what it means (bolli `classify`). Never logged (it has the token).
+pub fn vod_master(tw: &Twitch, id: &str) -> Result<(String, String), (anyhow::Error, crate::gate::Failure)> {
+    use crate::gate::{classify_error, Failure};
+    let ask = |guest: bool| -> Result<(String, String), (anyhow::Error, Failure)> {
+        let t = vod_token(tw, id, "popout", &tw.cfg.platform, guest).map_err(|e| {
+            let f = classify_error(&e, false);
+            (e, f)
+        })?;
+        let explained = token_refuses(&t);
+        let url = vod_master_url(id, &t, false);
+        match tw.get(&url) {
+            Ok(text) => Ok((url, text)),
+            Err(e) => {
+                let f = classify_error(&e, explained);
+                Err((e, f))
+            }
+        }
+    };
+    match ask(true) {
+        Err((_, Failure::SubOnly | Failure::Forbidden)) if tw.auth.is_some() => ask(false),
+        r => r,
+    }
+}
+
 /// Fetches a VOD's master playlist and inspects its best variant's media playlist using the
 /// existing `hls` parsers.
 pub fn probe_vod(tw: &Twitch, video_id: &str) -> anyhow::Result<VodProbe> {

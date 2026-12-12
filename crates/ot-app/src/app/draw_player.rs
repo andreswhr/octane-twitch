@@ -43,21 +43,8 @@ impl App {
             g.grad_v(0.0, H - 340.0, vr, 340.0, rgba(0, 0, 0, 0), rgba(8, 8, 14, 225));
             g.grad_v(0.0, 0.0, vr, 150.0, rgba(8, 8, 14, 175), rgba(0, 0, 0, 0));
 
-            // Frosted glass circular "Go Back" icon button & live Clock pill.
-            self.hit(56.0, 38.0, 54.0, 54.0, Hit::Back);
-            let back_focused = self.pl_focus == PlFocus::Back;
-            if back_focused {
-                glass::lglass_accent(g, 56.0, 38.0, 54.0, 54.0, 27.0, 1.0, &acc);
-            } else {
-                glass::lglass_shell(g, 56.0, 38.0, 54.0, 54.0, 27.0, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
-            }
-            self.icons.draw(g, Icon::Back, 56.0 + 12.0, 38.0 + 12.0, 30.0, if back_focused { acc.fg } else { TEXT });
-            if back_focused {
-                let tip = tr("Go Back");
-                let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
-                glass::lglass_shell(g, 56.0 + 54.0 + 12.0, 47.0, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
-                t.draw_centered(g, tip, 56.0 + 54.0 + 12.0 + tw / 2.0, 53.0, 20, Weight::Bold, TEXT);
-            }
+            // Frosted glass "Go Back" button & live Clock pill.
+            self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), self.pl_focus == PlFocus::Back, false);
 
             let clock = local_clock();
             let cw = t.measure(&clock, 26, Weight::Bold) + 44.0;
@@ -114,7 +101,7 @@ impl App {
             }
             // The viewer's channel points (signed in).
             if let Some(b) = self.watch.as_ref().and_then(|w| w.balance) {
-                let label = trf("{0} points", &[&catalog::count(b)]);
+                let label = trn("{0} point", "{0} points", b, &[&catalog::count(b)]);
                 let pw = t.measure(&label, 22, Weight::Bold) + 48.0;
                 let (px, py) = (LEFT, H - 120.0 - 70.0 - 260.0);
                 g.rrect(px, py, pw, 40.0, 20.0, rgba(20, 18, 28, 200));
@@ -186,19 +173,54 @@ impl App {
         t.draw(g, &text, x + 24.0, y + 50.0, 22, Weight::Regular, rgba(60, 60, 72, 255));
     }
 
+    /// Shared Back button across player overlay, Options, QR, Category, Channel, and SignIn.
+    /// Respects `prefs.button_style` (`Icons` = 54x54 circle with tooltip when focused; `Text` = text pill)
+    /// and always registers `Hit::Back`.
+    pub(super) fn draw_back_btn(&mut self, g: &mut Gfx, t: &mut Text, x: f32, y: f32, label: &'static str, focused: bool, liquid: bool) {
+        let acc = self.accent.cur;
+        let btex = self.glass_bg.tex_id();
+        let h = 54.0;
+        let r = h / 2.0;
+        let fg = if focused { acc.fg } else { TEXT };
+        match self.prefs.button_style {
+            ButtonStyle::Icons => {
+                self.hit(x, y, h, h, Hit::Back);
+                if focused {
+                    glass::lglass_accent(g, x, y, h, h, r, 1.0, &acc);
+                } else if liquid {
+                    glass::lglass_liquid(g, btex, x, y, h, h, r, 0.92, 0.14, 1, self.time_s, &acc);
+                } else {
+                    glass::lglass_shell(g, x, y, h, h, r, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
+                }
+                self.icons.draw(g, Icon::Back, x + 12.0, y + 12.0, 30.0, fg);
+                if focused {
+                    let tip = tr("Go Back");
+                    let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
+                    glass::lglass_shell(g, x + h + 12.0, y + 9.0, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
+                    t.draw_centered(g, tip, x + h + 12.0 + tw / 2.0, y + 15.0, 20, Weight::Bold, TEXT);
+                }
+            }
+            ButtonStyle::Text => {
+                let w = (t.measure(label, 24, Weight::Bold) + 48.0).max(152.0);
+                self.hit(x, y, w, h, Hit::Back);
+                if focused {
+                    glass::lglass_accent(g, x, y, w, h, r, 1.0, &acc);
+                } else if liquid {
+                    glass::lglass_liquid(g, btex, x, y, w, h, r, 0.92, 0.14, 1, self.time_s, &acc);
+                } else {
+                    glass::lglass_shell(g, x, y, w, h, r, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
+                }
+                t.draw_centered(g, label, x + w / 2.0, y + 13.0, 24, Weight::Bold, fg);
+            }
+        }
+    }
+
     /// The player's options page (bolli options.ts): Go Back alone over full-width rows.
     pub(super) fn draw_options(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.orbs.draw(g, 0.95, &acc);
-        if self.opt_focus.is_none() {
-            glass::lglass_accent(g, 56.0, 38.0, 174.0, 54.0, 27.0, 1.0, &acc);
-            t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 51.0, 24, Weight::Bold, acc.fg);
-        } else {
-            glass::lglass_shell(g, 56.0, 38.0, 174.0, 54.0, 27.0, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
-            t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 51.0, 24, Weight::Bold, TEXT);
-        }
-        self.hit(56.0, 38.0, 174.0, 54.0, Hit::Back);
+        self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), self.opt_focus.is_none(), false);
         let (rh, top, w) = (120.0, 180.0, W - 2.0 * LEFT);
         for (i, o) in self.opt_rows().iter().enumerate() {
             let y = top + i as f32 * rh;
@@ -217,22 +239,31 @@ impl App {
         }
     }
 
-    /// Twitch's QR pages (bolli qr.ts): a title, its line and the address, the code at the right.
+    /// Twitch's QR pages (bolli qr.ts): frosted glass text column at the left, shadowed white QR card at the right.
     pub(super) fn draw_qr_page(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         self.orbs.draw(g, 0.95, &acc);
-        glass::lglass_accent(g, 56.0, 38.0, 174.0, 54.0, 27.0, 1.0, &acc);
-        t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 51.0, 24, Weight::Bold, acc.fg);
+        self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), true, false);
         let Some((title, text, url, qr)) = &self.qr_page else { return };
-        t.draw(g, title, 156.0, 300.0, 56, Weight::Bold, TEXT);
-        for (i, line) in t.wrap(text, 28, Weight::Regular, 900.0, 3).iter().enumerate() {
-            t.draw(g, line, 156.0, 390.0 + i as f32 * 40.0, 28, Weight::Regular, MUTED);
+
+        // Left frosted glass info column (Stremio Origin qrcard.c style).
+        let (cx, cy, cw, ch) = (116.0, 220.0, 980.0, 640.0);
+        g.shadow(cx, cy + 14.0, cw, ch, 32.0, 36.0, rgba(0, 0, 0, 140));
+        glass::lglass_shell(g, cx, cy, cw, ch, 32.0, rgba(18, 17, 28, 215), 1.0, &acc, 0.22);
+        glass::lglass_rim(g, cx, cy, cw, ch, 32.0, 1.0, 0.25);
+        t.draw(g, title, cx + 56.0, cy + 80.0, 54, Weight::Bold, TEXT);
+        for (i, line) in t.wrap(text, 28, Weight::Regular, cw - 112.0, 4).iter().enumerate() {
+            t.draw(g, line, cx + 56.0, cy + 172.0 + i as f32 * 40.0, 28, Weight::Regular, MUTED);
         }
-        t.draw(g, url, 156.0, 540.0, 28, Weight::Bold, acc.acc2);
+        let fit_url = t.fit(url, 26, Weight::Bold, cw - 112.0);
+        t.draw(g, &fit_url, cx + 56.0, cy + ch - 110.0, 26, Weight::Bold, acc.acc2);
+
+        // Right shadowed white QR card.
         let n = qr.size();
         let m = (440.0 / n as f32).floor();
         let side = m * n as f32;
-        let (qx, qy) = (1450.0 - side / 2.0, H / 2.0 - side / 2.0);
+        let (qx, qy) = (1490.0 - side / 2.0, H / 2.0 - side / 2.0);
+        g.shadow(qx - 34.0, qy - 20.0, side + 68.0, side + 68.0, 28.0, 40.0, rgba(0, 0, 0, 165));
         g.rrect(qx - 34.0, qy - 34.0, side + 68.0, side + 68.0, 28.0, 0xffffffff);
         for y in 0..n {
             for x in 0..n {
@@ -243,17 +274,26 @@ impl App {
         }
     }
 
-    /// bolli not-interested.ts: "Are you sure?" with Go Back and Yes, I'm sure.
+    /// bolli not-interested.ts: "Are you sure?" inside a centered frosted glass card.
     pub(super) fn draw_not_interested(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         self.orbs.draw(g, 0.95, &acc);
+        let (cw, ch) = (1080.0, 400.0);
+        let (cx, cy) = ((W - cw) / 2.0, (H - ch) / 2.0);
+        g.shadow(cx, cy + 14.0, cw, ch, 32.0, 38.0, rgba(0, 0, 0, 150));
+        glass::lglass_shell(g, cx, cy, cw, ch, 32.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.24);
+        glass::lglass_rim(g, cx, cy, cw, ch, 32.0, 1.0, 0.25);
+
         let name = self.pl_channel.as_ref().map(|c| c.display_name.clone()).unwrap_or_default();
-        t.draw_centered(g, tr("Are you sure?"), W / 2.0, 400.0, 52, Weight::Bold, TEXT);
-        t.draw_centered(g, &trf("We will no longer recommend content by {0} to you.", &[&name]), W / 2.0, 480.0, 28, Weight::Regular, MUTED);
+        t.draw_centered(g, tr("Are you sure?"), W / 2.0, cy + 56.0, 50, Weight::Bold, TEXT);
+        let body = trf("We will no longer recommend content by {0} to you.", &[&name]);
+        for (i, line) in t.wrap(&body, 28, Weight::Regular, cw - 120.0, 2).iter().enumerate() {
+            t.draw_centered(g, line, W / 2.0, cy + 142.0 + i as f32 * 40.0, 28, Weight::Regular, MUTED);
+        }
         for (i, label) in [tr("Go Back"), tr("Yes, I'm sure")].iter().enumerate() {
-            let w = 300.0;
+            let w = (t.measure(label, 26, Weight::Bold) + 72.0).max(300.0);
             let x = W / 2.0 - w - 12.0 + i as f32 * (w + 24.0);
-            let y = 580.0;
+            let y = cy + ch - 110.0;
             if i == self.ni_focus {
                 glass::lglass_accent(g, x, y, w, 64.0, 32.0, 1.0, &acc);
                 t.draw_centered(g, label, x + w / 2.0, y + 18.0, 26, Weight::Bold, acc.fg);
@@ -291,7 +331,7 @@ impl App {
         let line = match &self.rw.behind {
             Some(l) if l.viewers > 0 => format!("{}  •  {}", l.subtitle, catalog::viewers(l.viewers)),
             Some(l) => l.subtitle.clone(),
-            None => trf("{0}  •  {1} views  •  {2}", &[&c.subtitle, &catalog::count(c.viewers), &c.date]),
+            None => format!("{}  •  {}  •  {}", c.subtitle, catalog::views(c.viewers), c.date),
         };
         let line = t.fit(&line, 24, Weight::Regular, text_w.min(1500.0));
         t.draw(g, &line, tx, y + 94.0, 24, Weight::Regular, MUTED);
@@ -326,28 +366,42 @@ impl App {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.draw_backdrop(g, img, true, 0.85);
+        self.orbs.draw(g, 0.85, &acc);
 
-        if let Some(c) = self.playing.as_ref().filter(|_| !self.prompt.no_art && !self.prompt.buttons.iter().any(|b| b.1 == Act::Cancel)) {
-            g.shadow(140.0, 356.0, 640.0, 360.0, 22.0, 36.0, rgba(0, 0, 0, 150));
+        let art = self
+            .playing
+            .as_ref()
+            .filter(|_| !self.prompt.no_art && !self.prompt.buttons.iter().any(|b| b.1 == Act::Cancel));
+        let (card_x, card_y, card_w, card_h, text_x, text_w) = if art.is_some() {
+            (96.0, 260.0, W - 192.0, 560.0, 820.0, 940.0)
+        } else {
+            (320.0, 260.0, W - 640.0, 560.0, 390.0, W - 780.0)
+        };
+        g.shadow(card_x, card_y + 14.0, card_w, card_h, 32.0, 40.0, rgba(0, 0, 0, 155));
+        glass::lglass_shell(g, card_x, card_y, card_w, card_h, 32.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.22);
+        glass::lglass_rim(g, card_x, card_y, card_w, card_h, 32.0, 1.0, 0.25);
+
+        if let Some(c) = art {
+            g.shadow(144.0, 376.0, 620.0, 348.0, 22.0, 32.0, rgba(0, 0, 0, 150));
             match img.get(&c.image) {
-                Some(tex) => g.image(tex, 140.0, 340.0, 640.0, 360.0, 22.0, 0xff888888),
-                None => g.rrect(140.0, 340.0, 640.0, 360.0, 22.0, SURFACE),
+                Some(tex) => g.image(tex, 144.0, 366.0, 620.0, 348.0, 22.0, 0xff888888),
+                None => g.rrect(144.0, 366.0, 620.0, 348.0, 22.0, SURFACE),
             }
-            g.ring(140.0, 340.0, 640.0, 360.0, 22.0, 1.5, rgba(255, 255, 255, 45));
+            g.ring(144.0, 366.0, 620.0, 348.0, 22.0, 1.5, rgba(255, 255, 255, 45));
         }
-        t.draw(g, &self.prompt.title, 860.0, 400.0, 52, Weight::Bold, TEXT);
-        let mut ly = 480.0;
+        t.draw(g, &self.prompt.title, text_x, card_y + 72.0, 50, Weight::Bold, TEXT);
+        let mut ly = card_y + 150.0;
         for (text, strong) in &self.prompt.lines {
             let (weight, color) = if *strong { (Weight::Bold, TEXT) } else { (Weight::Regular, MUTED) };
-            for line in t.wrap(text, 28, weight, 900.0, 3) {
-                t.draw(g, &line, 860.0, ly, 28, weight, color);
-                ly += 40.0;
+            for line in t.wrap(text, 27, weight, text_w, 3) {
+                t.draw(g, &line, text_x, ly, 27, weight, color);
+                ly += 38.0;
             }
-            ly += 12.0;
+            ly += 10.0;
         }
-        let by = ly.max(520.0) + 40.0;
-        self.draw_update_bar(g, 860.0, by);
-        let mut x = 860.0;
+        let by = (ly + 32.0).max(card_y + card_h - 130.0).min(card_y + card_h - 104.0);
+        self.draw_update_bar(g, text_x, by);
+        let mut x = text_x;
         for (i, (label, _)) in self.prompt.buttons.iter().enumerate() {
             let w = t.measure(label, 27, Weight::Bold) + 64.0;
             self.hit(x, by, w, 66.0, Hit::Prompt(i));
@@ -359,6 +413,65 @@ impl App {
             }
             t.draw_centered(g, label, x + w / 2.0, by + 17.0, 27, Weight::Bold, if focused { acc.fg } else { TEXT });
             x += w + 24.0;
+        }
+    }
+
+    /// In-app Picture-in-Picture mini-player (480x270 bottom-right): punched hole over the video plane,
+    /// glass rim, channel label, paused badge, and top-right close button for the pointer.
+    pub(super) fn draw_pip(&mut self, g: &mut Gfx, t: &mut Text, player: &Player) {
+        let acc = self.accent.cur;
+        let (x, y, w, h) = PIP_RECT;
+        g.shadow(x, y + 10.0, w, h, 20.0, 28.0, rgba(0, 0, 0, 160));
+        g.punch(x, y, w, h);
+        glass::lglass_rim(g, x, y, w, h, 20.0, 1.0, 0.25);
+        g.ring(x, y, w, h, 20.0, 1.5, alpha(acc.acc2, 0.65));
+        self.hit(x, y, w, h, Hit::Pip);
+
+        // Channel name strip inside bottom-left of the frame.
+        let raw_name = self
+            .pl_channel
+            .as_ref()
+            .map(|c| c.display_name.clone())
+            .unwrap_or_else(|| self.play_login());
+        if !raw_name.is_empty() {
+            let name = t.fit(&raw_name, 20, Weight::Bold, w - 80.0);
+            let nw = t.measure(&name, 20, Weight::Bold) + 28.0;
+            g.rrect(x + 12.0, y + h - 42.0, nw, 32.0, 16.0, rgba(14, 13, 22, 200));
+            t.draw(g, &name, x + 26.0, y + h - 38.0, 20, Weight::Bold, TEXT);
+        }
+
+        // Paused icon centered over the mini-player.
+        if player.paused {
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+            g.rrect(cx - 34.0, cy - 34.0, 68.0, 68.0, 34.0, rgba(14, 13, 22, 185));
+            g.rect(cx - 12.0, cy - 16.0, 8.0, 32.0, TEXT);
+            g.rect(cx + 4.0, cy - 16.0, 8.0, 32.0, TEXT);
+        }
+
+        // Top-right 40x40 expand and close buttons (8 px apart) for pointer and focused remote pill.
+        let pip_focused = self.in_menu && !self.menu_refresh && self.menu == self.menu_items().len() + 1;
+        let btn_fg = if pip_focused { acc.fg } else { TEXT };
+        for (bx, icon, hit) in [
+            (x + w - 96.0, Icon::Expand, Hit::PipExpand),
+            (x + w - 48.0, Icon::Close, Hit::PipClose),
+        ] {
+            let by = y + 8.0;
+            if pip_focused {
+                glass::lglass_accent(g, bx, by, 40.0, 40.0, 20.0, 0.96, &acc);
+            } else {
+                g.rrect(bx, by, 40.0, 40.0, 20.0, rgba(14, 13, 22, 205));
+                g.ring(bx, by, 40.0, 40.0, 20.0, 1.0, rgba(255, 255, 255, 70));
+            }
+            self.icons.draw(g, icon, bx + 8.0, by + 8.0, 24.0, btn_fg);
+            self.hit(bx, by, 40.0, 40.0, hit);
+        }
+        if pip_focused {
+            let hint = trf("OK: {0}  ·  Back: {1}", &[tr("Full Screen"), tr("Close")]);
+            let hw = (t.measure(&hint, 18, Weight::Bold) + 24.0).min(w - 16.0);
+            let hx = x + w - 8.0 - hw;
+            let hy = y + 54.0;
+            g.rrect(hx, hy, hw, 30.0, 15.0, rgba(14, 13, 22, 200));
+            t.draw(g, &hint, hx + 12.0, hy + 5.0, 18, Weight::Bold, TEXT);
         }
     }
 }

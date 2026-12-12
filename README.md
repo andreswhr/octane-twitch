@@ -25,7 +25,8 @@ low memory use (about 50 MB while browsing).
 
 ## Features
 
-- **Live streams, VODs, and clips**: ad-free live playback via a local HLS proxy (with optional "Ad break skipped" notice), VOD playback with seek bar, resume position, muted-segment indicators and a "Skip Muted Part" shortcut, and clips with "Watch Full Video".
+- **Live streams, VODs, and clips**: ad-free live playback via a local HLS proxy (with optional "Ad break skipped" notice), VOD playback with seek bar, resume position, muted-segment indicators and a "Skip Muted Part" shortcut, clips with "Watch Full Video", and an in-app Picture-in-Picture mini-player (webOS 5+) so you can browse channels without stopping playback.
+- **Download to your phone (LAN)**: scan a QR code from Settings › Download from Phone or a VOD/clip's Options to download VODs (as an `.m3u8` playlist straight from Twitch or a single file relayed through the TV) and clips on a phone on your local network; the temporary server only runs while the QR page is open.
 - **Live rewind**: press Left on a live stream to go back into the broadcast's recording, with its own seek bar and chat replay; moving to the end returns to live. Broadcasts that are still live can also be opened from their channel page at any point.
 - **Chat**: live chat and synchronized VOD chat replay, Twitch/7TV/BTTV/FFZ static and animated emotes, badges, Twemoji, and sending chat messages via the TV system keyboard.
 - **Live Chat settings**: side-by-side or overlay layout, position and height, bottom styles (Ticker, Band, One at a time), interactive move and resize, background styles, timestamps, avatars, message fade, and per-kind emote filtering.
@@ -34,7 +35,7 @@ low memory use (about 50 MB while browsing).
 - **Local Favorites and Watch History**: local Favorites tab (Continue Watching, Live Now, All Favorites, Latest Broadcasts) and an optional dedicated Watch History tab. Hold OK on any channel tile to add or remove a favorite, reorder favorites, or remove an entry from history. Optional Favorites Previews play a past broadcast in its tile.
 - **Content warnings**: mature content gate (configurable in Settings) and unavailable or restricted playback notices.
 - **Browse and Search**: Home, category Browse grid, channel pages (profile info, a live or latest-video preview, past broadcasts, clips), and Search with on-screen keyboard, recent searches, live suggestions, and channel/video/category results. What a tile opens is fetched ahead while focus rests on it, so it opens at once.
-- **Settings and input**: configurable start page, accent color, notices, chat, and history options; supports D-pad remotes and LG Magic Remote pointer and scroll wheel. The TV's screensaver stays away while a video plays.
+- **Settings and input**: configurable start page, accent color, UI language (English, Spanish, and beta Russian and French), global button style (Icons or Text), notices, chat, and history options; supports D-pad remotes and LG Magic Remote pointer and scroll wheel. The TV's screensaver stays away while a video plays.
 
 ## FAQ
 
@@ -188,6 +189,6 @@ Credits and references:
 - [bolli-twitch](https://github.com/aktiwers/bolli-twitch) — ported flows, screens, and UI strings (GPL-3.0)
 - [Twitch AdFree for webOS](https://github.com/adamff-dev/twitch-adfree-webos) — webOS Twitch reference (GPL-3.0)
 - [SmartTwitchTV](https://github.com/fgl27/SmartTwitchTV) — Twitch TV client reference (GPL-3.0)
-- [Stremio Origin](https://github.com/stremio-origin/webos) — visual style and native GLES2 UI renderer reference (GPL-3.0)
+- [Stremio Origin](https://github.com/stremio-origin/webos) — visual style, native GLES2 UI renderer reference, and shared i18n glossary terms (GPL-3.0)
 - [Twemoji](https://github.com/jdecked/twemoji) — emoji graphics shown in chat (CC-BY 4.0)
 - [Inter](https://github.com/rsms/inter) — bundled UI font (SIL Open Font License 1.1, [crates/ot-app/pkg/LICENSE-Inter.txt](crates/ot-app/pkg/LICENSE-Inter.txt))

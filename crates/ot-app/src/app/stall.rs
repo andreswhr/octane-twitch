@@ -66,7 +66,7 @@ impl App {
         }
         let stalled = player.buffering > st.seen;
         st.seen = player.buffering;
-        let playing = self.screen == Screen::Player && player.phase == Phase::Playing && !player.paused && player.first_frame_ms.is_some();
+        let playing = (self.screen == Screen::Player || self.pip.is_some()) && player.phase == Phase::Playing && !player.paused && player.first_frame_ms.is_some();
         // (a seek: the position jumps)
         if !playing || (player.position - st.pos).abs() > 3.0 {
             st.settle = Instant::now();
@@ -81,7 +81,7 @@ impl App {
                 self.step_down(player);
             }
         }
-        if self.screen == Screen::Player
+        if (self.screen == Screen::Player || self.pip.is_some())
             && self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream)
             && !player.is_vod()
             && self.gating == Gating::Open
@@ -118,7 +118,7 @@ impl App {
     /// guest's best for the break, and at the 1440p once the guest's playback saw the break end (or after a minute,
     /// when it does not see it). A break again within a minute of coming back keeps the guest's for the stream.
     pub(super) fn high_tick(&mut self, player: &mut Player) {
-        if self.screen != Screen::Player || self.stalls.high_stay {
+        if (self.screen != Screen::Player && self.pip.is_none()) || self.stalls.high_stay {
             return;
         }
         // (a live stream rewound plays its recording: no live session to start again)

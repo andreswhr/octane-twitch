@@ -10,6 +10,28 @@ use std::path::{Path, PathBuf};
 /// File name inside the app's `data/` directory (`data/prefs.json`).
 pub const FILE_NAME: &str = "prefs.json";
 
+/// Global button and top-tab presentation (`Settings › General`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ButtonStyle {
+    Icons,
+    Text,
+}
+
+impl Default for ButtonStyle {
+    fn default() -> Self {
+        Self::Icons
+    }
+}
+
+impl ButtonStyle {
+    pub const ALL: &'static [Self] = &[Self::Icons, Self::Text];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
 /// UI language preference (default: follow the TV's system locale).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -17,6 +39,8 @@ pub enum Language {
     System,
     English,
     Spanish,
+    Russian,
+    French,
 }
 
 impl Default for Language {
@@ -26,7 +50,7 @@ impl Default for Language {
 }
 
 impl Language {
-    pub const ALL: &'static [Self] = &[Self::System, Self::English, Self::Spanish];
+    pub const ALL: &'static [Self] = &[Self::System, Self::English, Self::Spanish, Self::Russian, Self::French];
 
     pub fn step(self, delta: isize) -> Self {
         cycle(Self::ALL, self, delta)
@@ -37,6 +61,8 @@ impl Language {
             Self::System => system,
             Self::English => crate::i18n::Lang::En,
             Self::Spanish => crate::i18n::Lang::EsEs,
+            Self::Russian => crate::i18n::Lang::Ru,
+            Self::French => crate::i18n::Lang::Fr,
         }
     }
 }
@@ -370,6 +396,7 @@ pub struct Prefs {
     /// A key of [`ACCENTS`]: `"dynamic"` or one fixed colour.
     pub accent: String,
     pub language: Language,
+    pub button_style: ButtonStyle,
 
     // ---- Playback ----
     /// Remembered starting quality (`None` = Auto).
@@ -386,6 +413,8 @@ pub struct Prefs {
     /// On Favorites' Latest Broadcasts, a past broadcast plays in its tile once focus rests on it (bolli
     /// favorites/grid-preview.ts, default `false`).
     pub favorite_previews: bool,
+    /// Back in a player shrinks it into the in-app mini-player instead of leaving it (Octane's own, default `false`).
+    pub pip_on_back: bool,
 
     // ---- Chat ----
     /// Open player with chat visible (bolli default: `true`, i.e. `chatHidden = false`).
@@ -426,6 +455,7 @@ impl Default for Prefs {
             history_mode: HistoryMode::Favorites,
             accent: "dynamic".into(),
             language: Language::System,
+            button_style: ButtonStyle::Icons,
 
             remembered_quality: None,
             ads_notice: true,
@@ -433,6 +463,7 @@ impl Default for Prefs {
             start_dim: true,
             keep_preview: false,
             favorite_previews: false,
+            pip_on_back: false,
 
             chat_shown: true,
             chat_over: false,
@@ -495,6 +526,7 @@ impl Prefs {
             field!(history_mode);
             field!(accent);
             field!(language);
+            field!(button_style);
             field!(remembered_quality);
             field!(ads_notice);
             field!(mature_warning);
@@ -707,6 +739,31 @@ mod tests {
     }
 
     #[test]
+    fn button_style_serde_and_default() {
+        assert_eq!(Prefs::default().button_style, ButtonStyle::Icons);
+        assert_eq!(serde_json::to_string(&ButtonStyle::Icons).unwrap(), "\"icons\"");
+        assert_eq!(serde_json::to_string(&ButtonStyle::Text).unwrap(), "\"text\"");
+        assert_eq!(serde_json::from_str::<ButtonStyle>("\"icons\"").unwrap(), ButtonStyle::Icons);
+        assert_eq!(serde_json::from_str::<ButtonStyle>("\"text\"").unwrap(), ButtonStyle::Text);
+        assert_eq!(ButtonStyle::Icons.step(1), ButtonStyle::Text);
+        assert_eq!(ButtonStyle::Text.step(1), ButtonStyle::Icons);
+    }
+
+    #[test]
+    fn language_serde_and_resolve() {
+        assert_eq!(serde_json::to_string(&Language::Russian).unwrap(), "\"russian\"");
+        assert_eq!(serde_json::to_string(&Language::French).unwrap(), "\"french\"");
+        assert_eq!(serde_json::from_str::<Language>("\"russian\"").unwrap(), Language::Russian);
+        assert_eq!(serde_json::from_str::<Language>("\"french\"").unwrap(), Language::French);
+        assert_eq!(Language::Russian.resolve(crate::i18n::Lang::En), crate::i18n::Lang::Ru);
+        assert_eq!(Language::French.resolve(crate::i18n::Lang::En), crate::i18n::Lang::Fr);
+        assert_eq!(Language::System.resolve(crate::i18n::Lang::Ru), crate::i18n::Lang::Ru);
+        assert_eq!(Language::Spanish.step(1), Language::Russian);
+        assert_eq!(Language::Russian.step(1), Language::French);
+        assert_eq!(Language::French.step(1), Language::System);
+    }
+
+    #[test]
     fn unknown_enum_variant_preserves_other_fields() {
         let dir = temp_dir("resilient");
         fs::create_dir_all(&dir).unwrap();
@@ -721,5 +778,17 @@ mod tests {
         assert_eq!(loaded.chat_fade_secs, 30);
         assert_eq!(loaded.accent, "teal");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pip_on_back_default_and_serde() {
+        assert!(!Prefs::default().pip_on_back);
+        let from_empty: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!from_empty.pip_on_back);
+        let from_true: Prefs = serde_json::from_str(r#"{"pip_on_back":true}"#).unwrap();
+        assert!(from_true.pip_on_back);
+        let json = serde_json::to_string(&from_true).unwrap();
+        let round: Prefs = serde_json::from_str(&json).unwrap();
+        assert!(round.pip_on_back);
     }
 }

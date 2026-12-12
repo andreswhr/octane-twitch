@@ -205,6 +205,22 @@ fn main() -> Result<()> {
             });
             proxy(tw, &login, port, height, fake)?;
         }
+        Some("dlserve") => {
+            let port: u16 = arg_after(&args, "--port").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let mins: u64 = arg_after(&args, "--minutes").and_then(|s| s.parse().ok()).unwrap_or(10);
+            let auth = saved_token().ok();
+            let srv = ot_core::dlserve::DlServer::start_on(
+                port,
+                auth,
+                Duration::from_secs(mins * 60),
+                std::sync::Arc::new(log),
+            )?;
+            println!("{}", srv.url);
+            while srv.alive() {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            eprintln!("dlserve: stopped");
+        }
         Some("quality") => quality_test(tw, args.get(1).context("quality <login>")?)?,
         // What the signed-in viewer's list adds to the guest's (Twitch's 1440p); no login: the top 30 live channels.
         Some("high") => {

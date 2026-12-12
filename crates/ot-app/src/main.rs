@@ -218,6 +218,22 @@ fn run() -> anyhow::Result<()> {
     // (the proxy asks a subscribers-only stream again with the account)
     player.proxy.set_auth(token.clone());
     let catalog = catalog::Catalog::start(token.clone());
+    #[cfg(feature = "test-hooks")]
+    let _lanprobe = (params["lanprobe"].as_bool() == Some(true))
+        .then(|| {
+            let dl_log: ot_core::server::Log = std::sync::Arc::new(|s| log(s));
+            match ot_core::dlserve::DlServer::start(token.clone(), Duration::from_secs(600), dl_log) {
+                Ok(s) => {
+                    log(&format!("lanprobe: {}", s.url));
+                    Ok(s)
+                }
+                Err(e) => {
+                    log(&format!("lanprobe: error: {e:#}"));
+                    Err(e)
+                }
+            }
+        })
+        .and_then(Result::ok);
     let mut app = app::App::new(&catalog, &data, account, token);
     app.apply_lang();
     if restore_failed {

@@ -2,11 +2,6 @@
 
 use super::*;
 
-enum OvLook {
-    Icon(Icon),
-    Text(String),
-}
-
 impl App {
     /// The overlay's buttons for what plays (bolli player.ts LINKS): Follow (signed in, once known), then for a live
     /// stream quality, the chat button and Chat (writing), for a past broadcast quality and the chat button.
@@ -22,6 +17,9 @@ impl App {
             v.push(OvBtn::Options);
             if follow {
                 v.push(OvBtn::Follow);
+            }
+            if crate::plane::available() {
+                v.push(OvBtn::Pip);
             }
             return v;
         }
@@ -44,6 +42,9 @@ impl App {
                 v.push(OvBtn::Chat);
             }
             _ => {}
+        }
+        if crate::plane::available() {
+            v.push(OvBtn::Pip);
         }
         v
     }
@@ -93,6 +94,7 @@ impl App {
                     None => {}
                 }
             }
+            OvBtn::Pip => self.enter_pip(),
         }
     }
 
@@ -190,22 +192,31 @@ impl App {
         true
     }
 
-    fn ov_kind(&self, b: OvBtn, playing_q: &str) -> OvLook {
-        match b {
-            OvBtn::Full => OvLook::Text(tr("Watch Full Video").to_string()),
-            OvBtn::Options => OvLook::Icon(Icon::Gear),
-            OvBtn::Follow => OvLook::Text(if self.pl_follow.as_ref().is_some_and(|f| f.1) { tr("Unfollow") } else { tr("Follow") }.to_string()),
-            OvBtn::Quality => OvLook::Text(if self.qpick.is_none() { tr("Auto").to_string() } else { playing_q.to_string() }),
-            OvBtn::Chat => OvLook::Icon(if self.chat.is_some() { Icon::ChatOff } else { Icon::Chat }),
-            OvBtn::Say => OvLook::Text(tr("Chat").to_string()),
+    fn ov_look(&self, b: OvBtn, playing_q: &str) -> BtnLook {
+        let followed = self.pl_follow.as_ref().is_some_and(|f| f.1);
+        let chat_open = self.chat.is_some();
+        if b == OvBtn::Quality {
+            return BtnLook::Text(if self.qpick.is_none() { tr("Auto").to_string() } else { playing_q.to_string() });
         }
-    }
-
-    fn ov_tip(&self, b: OvBtn) -> Option<&'static str> {
-        match b {
-            OvBtn::Options => Some(tr("Options")),
-            OvBtn::Chat => Some(if self.chat.is_some() { tr("Hide Chat") } else { tr("Show Chat") }),
-            _ => None,
+        match self.prefs.button_style {
+            ButtonStyle::Icons => match b {
+                OvBtn::Full => BtnLook::Icon(Icon::FullVideo, tr("Watch Full Video")),
+                OvBtn::Options => BtnLook::Icon(Icon::Gear, tr("Options")),
+                OvBtn::Follow => if followed { BtnLook::Icon(Icon::HeartFilled, tr("Unfollow")) } else { BtnLook::Icon(Icon::Heart, tr("Follow")) },
+                OvBtn::Chat => if chat_open { BtnLook::Icon(Icon::ChatOff, tr("Hide Chat")) } else { BtnLook::Icon(Icon::Chat, tr("Show Chat")) },
+                OvBtn::Say => BtnLook::Icon(Icon::Pencil, tr("Chat")),
+                OvBtn::Pip => BtnLook::Icon(Icon::Pip, tr("Picture-in-Picture")),
+                OvBtn::Quality => unreachable!(),
+            },
+            ButtonStyle::Text => match b {
+                OvBtn::Full => BtnLook::Text(tr("Watch Full Video").to_string()),
+                OvBtn::Options => BtnLook::Text(tr("Options").to_string()),
+                OvBtn::Follow => BtnLook::Text(if followed { tr("Unfollow") } else { tr("Follow") }.to_string()),
+                OvBtn::Chat => BtnLook::Text(if chat_open { tr("Hide Chat") } else { tr("Show Chat") }.to_string()),
+                OvBtn::Say => BtnLook::Text(tr("Chat").to_string()),
+                OvBtn::Pip => BtnLook::Text(tr("PiP").to_string()),
+                OvBtn::Quality => unreachable!(),
+            },
         }
     }
 
@@ -216,9 +227,9 @@ impl App {
         let mut bx = vr - 56.0;
         let mut out = Vec::with_capacity(btns.len());
         for b in btns.iter().rev() {
-            let bw = match self.ov_kind(*b, &playing_q) {
-                OvLook::Icon(_) => 58.0,
-                OvLook::Text(label) => t.measure(&label, 24, Weight::Bold) + 56.0,
+            let bw = match self.ov_look(*b, &playing_q) {
+                BtnLook::Icon(_, _) => 58.0,
+                BtnLook::Text(label) => t.measure(&label, 24, Weight::Bold) + 56.0,
             };
             bx -= bw;
             out.push((*b, bx, bw));
@@ -249,20 +260,18 @@ impl App {
                 glass::lglass_shell(g, bx, y, bw, 58.0, 29.0, rgba(18, 17, 28, 190), 1.0, &acc, 0.2);
             }
             let fg = if focused { acc.fg } else { TEXT };
-            match self.ov_kind(b, &playing_q) {
-                OvLook::Icon(icon) => {
+            match self.ov_look(b, &playing_q) {
+                BtnLook::Icon(icon, tip) => {
                     self.icons.draw(g, icon, bx + 14.0, y + 14.0, 30.0, fg);
                     if focused {
-                        if let Some(tip) = self.ov_tip(b) {
-                            let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
-                            let tx = (bx + bw / 2.0 - tw / 2.0).clamp(LEFT, vr - 56.0 - tw);
-                            let ty = y - 44.0;
-                            glass::lglass_shell(g, tx, ty, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
-                            t.draw_centered(g, tip, tx + tw / 2.0, ty + 6.0, 20, Weight::Bold, TEXT);
-                        }
+                        let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
+                        let tx = (bx + bw / 2.0 - tw / 2.0).clamp(LEFT, vr - 56.0 - tw);
+                        let ty = y - 44.0;
+                        glass::lglass_shell(g, tx, ty, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
+                        t.draw_centered(g, tip, tx + tw / 2.0, ty + 6.0, 20, Weight::Bold, TEXT);
                     }
                 }
-                OvLook::Text(label) => {
+                BtnLook::Text(label) => {
                     t.draw_centered(g, &label, bx + bw / 2.0, y + 15.0, 24, Weight::Bold, fg);
                 }
             }
@@ -304,18 +313,19 @@ impl App {
         }
         if let Some(f) = self.unf_box {
             let name = self.play_login();
-            let (bw, bh) = (900.0, 330.0);
+            let (bw, bh) = (920.0, 340.0);
             let (bx, by) = ((vr - bw) / 2.0, (H - bh) / 2.0);
-            g.rrect(bx, by, bw, bh, 24.0, rgba(24, 24, 27, 245));
-            g.ring(bx, by, bw, bh, 24.0, 1.0, rgba(255, 255, 255, 40));
-            t.draw_centered(g, &trf("Unfollow {0}?", &[&name]), bx + bw / 2.0, by + 36.0, 36, Weight::Bold, TEXT);
+            g.shadow(bx, by + 14.0, bw, bh, 28.0, 36.0, rgba(0, 0, 0, 165));
+            glass::lglass_shell(g, bx, by, bw, bh, 28.0, rgba(18, 17, 28, 232), 1.0, &acc, 0.25);
+            glass::lglass_rim(g, bx, by, bw, bh, 28.0, 1.0, 0.25);
+            t.draw_centered(g, &trf("Unfollow {0}?", &[&name]), bx + bw / 2.0, by + 38.0, 36, Weight::Bold, TEXT);
             for (i, line) in t.wrap(tr(UNFOLLOW_TEXT), 24, Weight::Regular, bw - 100.0, 3).iter().enumerate() {
-                t.draw_centered(g, line, bx + bw / 2.0, by + 100.0 + i as f32 * 34.0, 24, Weight::Regular, MUTED);
+                t.draw_centered(g, line, bx + bw / 2.0, by + 102.0 + i as f32 * 34.0, 24, Weight::Regular, MUTED);
             }
             for (i, label) in [tr("No, cancel"), tr("Yes, unfollow")].iter().enumerate() {
-                let w = 300.0;
+                let w = (t.measure(label, 24, Weight::Bold) + 64.0).max(300.0);
                 let x = bx + bw / 2.0 - w - 12.0 + i as f32 * (w + 24.0);
-                let y = by + bh - 90.0;
+                let y = by + bh - 92.0;
                 if i == f {
                     glass::lglass_accent(g, x, y, w, 60.0, 30.0, 1.0, &acc);
                     t.draw_centered(g, label, x + w / 2.0, y + 16.0, 24, Weight::Bold, acc.fg);

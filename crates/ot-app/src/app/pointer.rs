@@ -7,6 +7,7 @@ impl App {
     /// a click is OK on it; while playing a click is OK (the overlay's buttons are pressed where they are).
     pub fn pointer(&mut self, x: f32, y: f32, click: bool, player: &mut Player, catalog: &Catalog) {
         self.pointer_on = true;
+        self.ptr_pos = Some((x, y));
         let hit = self.hits.borrow().iter().rev().find(|h| x >= h.0 && x < h.0 + h.2 && y >= h.1 && y < h.1 + h.3).map(|h| h.4);
         // The channel's menu takes the pointer while open; a favorite being moved goes by the keys only.
         if self.hold.menu.is_some() {
@@ -82,6 +83,26 @@ impl App {
             return;
         }
         let Some(h) = hit else { return };
+        if h == Hit::PipClose {
+            if click {
+                self.close_pip(player, None);
+            }
+            return;
+        }
+        if h == Hit::PipExpand {
+            if click {
+                self.leave_pip_to_player();
+                self.hits.borrow_mut().clear();
+            }
+            return;
+        }
+        if h == Hit::Pip {
+            if click {
+                self.leave_pip_to_player();
+                self.hits.borrow_mut().clear();
+            }
+            return;
+        }
         match h {
             Hit::Menu(i) => {
                 self.in_menu = true;
@@ -153,7 +174,7 @@ impl App {
                 self.in_menu = false;
                 self.menu_refresh = false;
             }
-            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::Track | Hit::SkipMuted | Hit::Hold(_) => {}
+            Hit::Ov(_) | Hit::Quality(_) | Hit::Back | Hit::PlAvatar | Hit::Track | Hit::SkipMuted | Hit::Hold(_) | Hit::Pip | Hit::PipExpand | Hit::PipClose => {}
         }
         if click {
             let prev = self.screen;

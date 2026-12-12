@@ -1162,28 +1162,59 @@ pub fn atomic_write_json<T: Serialize>(dir: &Path, file_name: &str, value: &T) -
 }
 
 /// Twitch's relative dates (bolli `views/tiles.ts` `ago`): 4 hours ago, Yesterday, Last month, Just now; empty when
-/// the date does not parse.
-pub fn ago(iso: &str, now_ms: u64) -> String {
+/// Relative time string for a channel's last stream (e.g. "4 hours ago", "Yesterday", "Just now"),
+/// translated for `lang`. Returns empty string when the date does not parse.
+pub fn ago_for(lang: crate::i18n::Lang, iso: &str, now_ms: u64) -> String {
+    use crate::i18n::{tr_for, trn_for};
     let then = parse_iso_ms(iso);
     if then == 0 {
         return String::new();
     }
     let secs = now_ms.saturating_sub(then) / 1000;
-    const UNITS: [(u64, &str); 6] = [(31_536_000, "year"), (2_592_000, "month"), (604_800, "week"), (86_400, "day"), (3600, "hour"), (60, "minute")];
-    for (size, unit) in UNITS {
-        let n = secs / size;
-        if n > 1 {
-            return format!("{n} {unit}s ago");
-        }
-        if n == 1 {
-            return match unit {
-                "day" => "Yesterday".into(),
-                "hour" | "minute" => format!("1 {unit} ago"),
-                _ => format!("Last {unit}"),
-            };
-        }
+    let years = secs / 31_536_000;
+    if years == 1 {
+        return tr_for(lang, "Last year").into();
+    } else if years > 1 {
+        let s = years.to_string();
+        return trn_for(lang, "{0} year ago", "{0} years ago", years, &[&s]);
     }
-    "Just now".into()
+    let months = secs / 2_592_000;
+    if months == 1 {
+        return tr_for(lang, "Last month").into();
+    } else if months > 1 {
+        let s = months.to_string();
+        return trn_for(lang, "{0} month ago", "{0} months ago", months, &[&s]);
+    }
+    let weeks = secs / 604_800;
+    if weeks == 1 {
+        return tr_for(lang, "Last week").into();
+    } else if weeks > 1 {
+        let s = weeks.to_string();
+        return trn_for(lang, "{0} week ago", "{0} weeks ago", weeks, &[&s]);
+    }
+    let days = secs / 86_400;
+    if days == 1 {
+        return tr_for(lang, "Yesterday").into();
+    } else if days > 1 {
+        let s = days.to_string();
+        return trn_for(lang, "{0} day ago", "{0} days ago", days, &[&s]);
+    }
+    let hours = secs / 3600;
+    if hours >= 1 {
+        let s = hours.to_string();
+        return trn_for(lang, "{0} hour ago", "{0} hours ago", hours, &[&s]);
+    }
+    let minutes = secs / 60;
+    if minutes >= 1 {
+        let s = minutes.to_string();
+        return trn_for(lang, "{0} minute ago", "{0} minutes ago", minutes, &[&s]);
+    }
+    tr_for(lang, "Just now").into()
+}
+
+/// Relative time string for the active UI language.
+pub fn ago(iso: &str, now_ms: u64) -> String {
+    ago_for(crate::i18n::get(), iso, now_ms)
 }
 
 /// Parses an ISO-8601 / RFC-3339 timestamp (`YYYY-MM-DDTHH:MM:SS(.sss)?(Z|±HH:MM)`) into
@@ -1535,6 +1566,11 @@ mod tests {
         assert_eq!(ago("2026-10-20T10:00:00Z", now), "Last month");
         assert_eq!(ago("2026-11-28T11:59:30Z", now), "Just now");
         assert_eq!(ago("nope", now), "");
+
+        assert_eq!(ago_for(crate::i18n::Lang::EsEs, "2026-11-28T08:00:00Z", now), "hace 4 horas");
+        assert_eq!(ago_for(crate::i18n::Lang::Ru, "2026-11-28T08:00:00Z", now), "4 часа назад");
+        assert_eq!(ago_for(crate::i18n::Lang::Ru, "2026-11-28T07:00:00Z", now), "5 часов назад");
+        assert_eq!(ago_for(crate::i18n::Lang::Fr, "2026-11-28T11:00:00Z", now), "il y a 1 heure");
     }
 
     #[test]

@@ -13,6 +13,7 @@ pub mod chat;
 pub mod chatlayout;
 pub mod chatmsg;
 pub mod config;
+pub mod dlserve;
 pub mod emoji;
 pub mod emotes;
 pub mod favorites;

@@ -19,7 +19,8 @@ app folder (`crates/ot-core/src/prefs.rs`). Unknown or missing keys fall back to
 | Your Profile | — | — | Opens the profile page to sign out, or the sign-in page (device code and QR) when signed out. |
 | Start Page | Home, History, Favorites, Following, Browse, Search | Home | The page the app opens on. Following needs a signed-in account and History needs its own page; otherwise the app opens on Home. |
 | Accent Color | From the artwork, Purple, Violet, Fuchsia, Pink, Rose, Red, Orange, Amber, Gold, Lime, Green, Emerald, Teal, Cyan, Sky, Blue, Indigo, Graphite | From the artwork | From the artwork follows the colors of the channel or game in focus; a fixed colour holds on every screen. The colors are Stremio Origin's. |
-| Language | System, English, Español (España) | System | The language of the app's texts. System follows the TV's UI locale (`es-*` uses Spanish, everything else uses English). |
+| Language | System, English, Español (España), Русский (beta), Français (beta) | System | The language of the app's texts. System follows the TV's UI locale (`es-*`, `ru-*`, and `fr-*` map to Spanish, Russian, and French; everything else uses English). |
+| Button Style | Icons, Text | Icons | Icons shows icon buttons with focus tooltips and compact icon tabs in the top bar. Text restores bolli-twitch's text labels everywhere (the top bar still switches to icon tabs automatically if translated labels would overflow). |
 | Watch History | In Favorites, Own Page, Off | In Favorites | Where the local watch history shows: a Continue Watching row in Favorites, its own page in the menu, or hidden. It is kept on the TV in every case. |
 | Clear History | action | — | Empties Watch History after a confirmation. Past broadcasts still resume where you stopped. |
 | Mature Content Warning | On, Off | Off | When on, mature streams ask "Just one second..." first, once per channel. Twitch's age and region restrictions always apply. |
@@ -27,7 +28,9 @@ app folder (`crates/ot-core/src/prefs.rs`). Unknown or missing keys fall back to
 | Ads Skipped Notice | On, Off | On | A short notice each time a commercial break is skipped. |
 | Start Dim | On, Off | On | On: a player opens with its info over a dimmed picture for a moment once the picture plays. Off: it opens on a clear picture and the first key shows its info. |
 | Keep Preview on Channel Page | On, Off | Off | A channel's page plays its live stream (or its newest video) in the preview box. On: the box stays in view beside the header while you browse the channel's videos. Off: the header covers it and only its sound goes on, as in Twitch's TV app. |
+| PiP on Back | On, Off | Off | On webOS 5+, pressing Back in a live stream, VOD, or clip shrinks it into the in-app mini-player instead of leaving it; the on-screen Go Back button still leaves it. Always Off on webOS 4 (no video plane). |
 | Live Chat | page | see below | Opens the chat settings page, with an example chat behind it. |
+| Download from Phone | action | — | Opens a QR code for a temporary local-network web page (only active while the QR screen is open, up to 10 minutes idle) where you can paste a Twitch video or clip link on your phone to download it. |
 | Live Now Row | On, Off | On | The row of live favorites in Favorites. |
 | All Favorites Row | On, Off | On | The row with every favorite, live or not. |
 | Favorites Previews | On, Off | Off | On: in Favorites' Latest Broadcasts, a past broadcast plays in its tile, with sound, once focus rests on it; OK takes it full screen as it is. Off: pictures only. |

@@ -87,8 +87,8 @@ impl App {
 
     /// Each frame: start, change or stop what the box plays.
     pub(super) fn tick_preview(&mut self, player: &mut Player, catalog: &Catalog) {
-        if self.screen == Screen::Player {
-            // (a player took it over, or opened something else: it is the player's now)
+        if self.screen == Screen::Player || self.pip.is_some() {
+            // (a player or PiP owns the pipeline: no preview runs alongside it)
             self.preview = None;
             return;
         }
