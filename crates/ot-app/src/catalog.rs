@@ -419,7 +419,7 @@ impl Catalog {
                         Ask::Following(session) => following(&tw).map(|rows| Msg::Following(session, rows)),
                         Ask::LiveInfo(login) => Ok(Msg::LiveInfo(login.clone(), ot_core::vod::live_info(&tw, &login).ok())),
                         // A failure says why (Subscribers Only, Oh bummer…), never the URL: it has the token.
-                        Ask::PlayVideo(id) => match play_video(&tw, &id) {
+                        Ask::PlayVideo(id) => match ot_core::vodplay::vod_master(&tw, &id) {
                             Ok((url, master)) => {
                                 // Its qualities first: the player starts at the one chosen.
                                 let vs = ot_core::hls::parse_master(&master, &url).into_iter().filter(|v| v.height > 0).map(|v| (v.name, v.height, v.uri)).collect();
@@ -699,32 +699,6 @@ fn following(tw: &Twitch) -> anyhow::Result<Vec<Row>> {
         rows.push(Row { title: "Followed Offline Channels".into(), cards: offline });
     }
     Ok(rows)
-}
-
-/// A video's playlist and its text: the TV app's token as a guest first (bolli playback.ts), usher's /vod/ address
-/// asked once, and when usher or the token refuses it, again with the account (bolli session.ts, next: account:
-/// subscriber-only videos). A refusal comes with what it means (bolli `classify`). Never logged (it has the token).
-fn play_video(tw: &Twitch, id: &str) -> Result<(String, String), (anyhow::Error, ot_core::gate::Failure)> {
-    use ot_core::gate::{classify_error, Failure};
-    let ask = |guest: bool| -> Result<(String, String), (anyhow::Error, Failure)> {
-        let t = ot_core::vodplay::vod_token(tw, id, "popout", &tw.cfg.platform, guest).map_err(|e| {
-            let f = classify_error(&e, false);
-            (e, f)
-        })?;
-        let explained = ot_core::vodplay::token_refuses(&t);
-        let url = ot_core::vodplay::vod_master_url(id, &t, false);
-        match tw.get(&url) {
-            Ok(text) => Ok((url, text)),
-            Err(e) => {
-                let f = classify_error(&e, explained);
-                Err((e, f))
-            }
-        }
-    };
-    match ask(true) {
-        Err((_, Failure::SubOnly | Failure::Forbidden)) if tw.auth.is_some() => ask(false),
-        r => r,
-    }
 }
 
 /// The muted stretches of a past broadcast from its media playlist (every quality has the same timeline), and
