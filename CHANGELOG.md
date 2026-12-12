@@ -4,6 +4,18 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.5.0]
+
+- Languages: added Russian and French translations (beta — corrections and native-speaker feedback are welcome in GitHub
+  issues), plural rules for Russian and French, and localized relative timestamps in Favorites.
+- Icons and Button Style: expanded the UI icon atlas across the player overlay, channel page, Back buttons, and top bar
+  tabs, with a new Settings › Button Style option (`Icons` or `Text`).
+- Picture-in-Picture (webOS 5+): added an in-app mini-player button in the player overlay so you can keep watching a
+  live stream, VOD, or clip in the bottom-right corner while browsing other channels, with Play/Pause media keys, a top
+  bar PiP pill, and Magic Remote click/close support.
+- Visual polish: fixed top bar tab capsule overlap with long usernames or translations, and updated prompts, the
+  Unfollow dialog, QR pages, and What's new with frosted glass cards and shadows.
+
 ## [0.4.0]
 
 - Player overlay: compact icon buttons for Options (gear), Show/Hide Chat (rounded speech bubble) and Go Back (`<`),
