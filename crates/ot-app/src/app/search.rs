@@ -178,7 +178,7 @@ impl App {
 
         // Heading with circular Liquid Glass magnifier badge.
         glass::lglass_accent(g, LEFT, 148.0, 58.0, 58.0, 29.0, 0.95, &acc);
-        glass::draw_search_icon(g, LEFT + 29.0, 177.0, 28.0, acc.fg);
+        self.icons.draw(g, Icon::Search, LEFT + 14.0, 162.0, 30.0, acc.fg);
         t.draw(g, tr("Find your favorite category or channel:"), LEFT + 76.0, 160.0, 32, Weight::Bold, TEXT);
 
         // Liquid Glass search input bar.

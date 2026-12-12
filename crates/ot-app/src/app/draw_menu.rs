@@ -2,6 +2,18 @@
 
 use super::*;
 
+fn tab_icon(name: &str) -> Icon {
+    match name {
+        "Home" => Icon::Home,
+        "History" => Icon::History,
+        "Favorites" => Icon::Star,
+        "Following" => Icon::Heart,
+        "Browse" => Icon::Browse,
+        "Search" => Icon::Search,
+        _ => Icon::Home,
+    }
+}
+
 impl App {
     /// Floating Stremio Origin Liquid Glass top bar:
     /// - Left: Liquid Glass brand pill (the Octane mark and name), plus a circular refresh button on Home
@@ -82,23 +94,56 @@ impl App {
         }
         let gaps_w = 16.0 + (menu.len().saturating_sub(1) as f32) * 8.0;
         let max_total = (right_bound - left_bound).max(200.0);
-        let pad = if text_sum + gaps_w + (menu.len() as f32) * 46.0 <= max_total {
-            46.0
-        } else {
-            ((max_total - text_sum - gaps_w) / (menu.len().max(1) as f32)).clamp(20.0, 46.0)
-        };
-        let mut widths = vec![0.0f32; menu.len()];
-        let mut total_w = 16.0;
-        for i in 0..menu.len() {
-            widths[i] = raw_w[i] + pad;
-            total_w += widths[i];
-            if i + 1 < menu.len() {
-                total_w += 8.0;
-            }
-        }
+        let text_overflows = text_sum + gaps_w + (menu.len() as f32) * 20.0 > max_total;
+        let use_icons = self.prefs.button_style == ButtonStyle::Icons || text_overflows;
+
+        let active_idx = if self.in_menu && !self.menu_refresh && self.menu < menu.len() { self.menu } else { current.min(menu.len() - 1) };
         let cap_h = 74.0;
-        let cap_x = left_bound + ((right_bound - left_bound - total_w) * 0.5).max(0.0);
         let cap_y = bar_cy - cap_h / 2.0;
+
+        // Freeze tab widths while the pointer hovers inside the icon capsule so tabs never shift under it.
+        let frozen = if use_icons && self.pointer_on {
+            self.ptr_pos.and_then(|(px, py)| {
+                self.tab_w_frozen.as_ref().and_then(|(fx, fy, fw, fh, ws)| {
+                    if ws.len() == menu.len() && px >= *fx && px <= *fx + *fw && py >= *fy && py <= *fy + *fh {
+                        Some((*fx, *fw, ws.clone()))
+                    } else {
+                        None
+                    }
+                })
+            })
+        } else {
+            None
+        };
+
+        let (cap_x, total_w, widths) = if let Some((fx, fw, ws)) = frozen {
+            (fx, fw, ws)
+        } else if use_icons {
+            let mut ws = vec![60.0f32; menu.len()];
+            ws[active_idx] = 28.0 + 10.0 + raw_w[active_idx] + 36.0;
+            let tw = 16.0 + ws.iter().sum::<f32>() + (menu.len().saturating_sub(1) as f32) * 8.0;
+            let cx = left_bound + ((right_bound - left_bound - tw) * 0.5).max(0.0);
+            self.tab_w_frozen = Some((cx, cap_y, tw, cap_h, ws.clone()));
+            (cx, tw, ws)
+        } else {
+            let pad = if text_sum + gaps_w + (menu.len() as f32) * 46.0 <= max_total {
+                46.0
+            } else {
+                ((max_total - text_sum - gaps_w) / (menu.len().max(1) as f32)).clamp(20.0, 46.0)
+            };
+            let mut ws = vec![0.0f32; menu.len()];
+            let mut tw = 16.0;
+            for i in 0..menu.len() {
+                ws[i] = raw_w[i] + pad;
+                tw += ws[i];
+                if i + 1 < menu.len() {
+                    tw += 8.0;
+                }
+            }
+            let cx = left_bound + ((right_bound - left_bound - tw) * 0.5).max(0.0);
+            self.tab_w_frozen = None;
+            (cx, tw, ws)
+        };
         let cap_k = if self.in_menu { 1.15 } else { 0.88 };
         glass::lglass_liquid(g, btex, cap_x, cap_y, total_w, cap_h, cap_h / 2.0, cap_k, 0.08, 0, self.time_s, &acc);
 
@@ -110,7 +155,6 @@ impl App {
         }
 
         // Update smooth sliding liquid pill position + elastic stretch.
-        let active_idx = if self.in_menu && !self.menu_refresh && self.menu < menu.len() { self.menu } else { current.min(menu.len() - 1) };
         let (target_x, target_w) = (tab_x[active_idx], widths[active_idx]);
         if !self.nav_init {
             self.nav_px = target_x;
@@ -152,7 +196,7 @@ impl App {
             );
         }
 
-        // Tab labels (always crisp white on the translucent Liquid Glass pill, matching Stremio Origin).
+        // Tab icons and labels (always crisp white on the translucent Liquid Glass pill, matching Stremio Origin).
         for (i, m) in menu.iter().enumerate() {
             let focused = self.in_menu && !self.menu_refresh && i == self.menu;
             let is_cur = i == current && (!self.in_menu || self.menu_refresh);
@@ -161,7 +205,19 @@ impl App {
             } else {
                 rgba(255, 255, 255, 184)
             };
-            t.draw_centered(g, tr(m), tab_x[i] + widths[i] / 2.0, bar_cy - 17.0, 28, if focused || is_cur { Weight::Bold } else { Weight::Regular }, col);
+            if use_icons {
+                let show_text = widths[i] > 80.0;
+                if show_text {
+                    let content_w = 28.0 + 10.0 + raw_w[i];
+                    let ix = tab_x[i] + (widths[i] - content_w) / 2.0;
+                    self.icons.draw(g, tab_icon(m), ix, bar_cy - 14.0, 28.0, col);
+                    t.draw(g, tr(m), ix + 38.0, bar_cy - 17.0, 28, Weight::Bold, col);
+                } else {
+                    self.icons.draw(g, tab_icon(m), tab_x[i] + (widths[i] - 28.0) / 2.0, bar_cy - 14.0, 28.0, col);
+                }
+            } else {
+                t.draw_centered(g, tr(m), tab_x[i] + widths[i] / 2.0, bar_cy - 17.0, 28, if focused || is_cur { Weight::Bold } else { Weight::Regular }, col);
+            }
             self.hit(tab_x[i], cap_y, widths[i], cap_h, Hit::Menu(i));
         }
 

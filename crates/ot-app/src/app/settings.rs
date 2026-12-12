@@ -73,6 +73,10 @@ impl App {
                 self.prefs.language = self.prefs.language.step(if k == Key::Left { -1 } else { 1 });
                 self.apply_lang();
             }
+            Set::ButtonStyle if flip => {
+                self.prefs.button_style = self.prefs.button_style.step(if k == Key::Left { -1 } else { 1 });
+                self.tab_w_frozen = None;
+            }
             Set::Quality if k == Key::Ok => {
                 self.prefs.remembered_quality = None;
                 self.qpick = None;
@@ -174,6 +178,18 @@ impl App {
                 };
                 (tr("Language"), val, tr("The language of the app's texts. System follows the TV.").into())
             }
+            Set::ButtonStyle => match self.prefs.button_style {
+                ButtonStyle::Icons => (
+                    tr("Button Style"),
+                    tr("Icons").into(),
+                    tr("Buttons and top tabs show icons; focused buttons show their name.").into(),
+                ),
+                ButtonStyle::Text => (
+                    tr("Button Style"),
+                    tr("Text").into(),
+                    tr("Buttons and top tabs show text labels, as in Twitch's TV app.").into(),
+                ),
+            },
             Set::Quality => match self.prefs.remembered_quality {
                 None => (tr("Remembered Quality"), tr("Auto").into(), tr("New streams start at Auto: no quality is remembered.").into()),
                 Some(q) => {

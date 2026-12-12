@@ -14,6 +14,8 @@ impl App {
     pub(super) fn key_inner(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         if matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) {
             self.pointer_on = false;
+            self.ptr_pos = None;
+            self.tab_w_frozen = None;
         }
         self.lift = 0.0;
         let orb_k = match k {

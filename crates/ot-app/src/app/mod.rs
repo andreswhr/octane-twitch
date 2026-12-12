@@ -8,7 +8,7 @@
 use crate::catalog::{self, Ask, Card, Catalog, Kind, Msg, Row};
 use crate::chat::{ChatPanel, Look};
 use crate::chatlayout::Rect;
-use crate::prefs::{Language, Prefs, QualityPref, StartPage};
+use crate::prefs::{ButtonStyle, Language, Prefs, QualityPref, StartPage};
 use crate::watch::Watch;
 use crate::player::{Phase, Player};
 use crate::signin::{self, SignIn};
@@ -154,6 +154,7 @@ enum Set {
     StartPage,
     Accent,
     Language,
+    ButtonStyle,
     Mature,
     Quality,
     AdsNotice,
@@ -170,11 +171,12 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 19] = [
+const SETTINGS: [Set; 20] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
     Set::Language,
+    Set::ButtonStyle,
     Set::WatchHistory,
     Set::ClearHistory,
     Set::Mature,
@@ -296,6 +298,12 @@ enum Hit {
     /// Home's circular refresh button beside the brand pill.
     Refresh,
     Back,
+}
+
+/// Shared button appearance across player overlay, channel page, and back buttons.
+pub(super) enum BtnLook {
+    Icon(Icon, &'static str),
+    Text(String),
 }
 
 /// The player's buttons at the right of its overlay (bolli player.ts: Follow, then quality and chat).
@@ -604,6 +612,9 @@ pub struct App {
     /// The pointer's places this frame, and whether it leads (arrows hand back to the focus' own scrolling).
     hits: std::cell::RefCell<Vec<(f32, f32, f32, f32, Hit)>>,
     pointer_on: bool,
+    ptr_pos: Option<(f32, f32)>,
+    /// Frozen top-bar tab widths while the pointer hovers inside the capsule (`(cap_x, cap_y, total_w, cap_h, widths)`).
+    tab_w_frozen: Option<(f32, f32, f32, f32, Vec<f32>)>,
     prefs: Prefs,
     set_focus: usize,
     /// Watch time and channel points of the live stream playing (signed in).
@@ -663,6 +674,8 @@ impl App {
             nav_stretch: 0.0,
             nav_dir: 1.0,
             nav_init: false,
+            ptr_pos: None,
+            tab_w_frozen: None,
             browse: Vec::new(),
             browse_focus: 0,
             browse_scroll: 0.0,
@@ -1212,9 +1225,6 @@ impl App {
     pub fn draw(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, player: &Player) {
         self.hits.borrow_mut().clear();
         self.ov_drawn.set(false);
-        if matches!(self.screen, Screen::Category | Screen::Channel | Screen::SignIn) {
-            self.hit(56.0, 34.0, 180.0, 60.0, Hit::Back);
-        }
         self.sync_theme_and_glass(g, img);
         match self.screen {
             Screen::Home => self.draw_home(g, t, img),

@@ -43,21 +43,8 @@ impl App {
             g.grad_v(0.0, H - 340.0, vr, 340.0, rgba(0, 0, 0, 0), rgba(8, 8, 14, 225));
             g.grad_v(0.0, 0.0, vr, 150.0, rgba(8, 8, 14, 175), rgba(0, 0, 0, 0));
 
-            // Frosted glass circular "Go Back" icon button & live Clock pill.
-            self.hit(56.0, 38.0, 54.0, 54.0, Hit::Back);
-            let back_focused = self.pl_focus == PlFocus::Back;
-            if back_focused {
-                glass::lglass_accent(g, 56.0, 38.0, 54.0, 54.0, 27.0, 1.0, &acc);
-            } else {
-                glass::lglass_shell(g, 56.0, 38.0, 54.0, 54.0, 27.0, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
-            }
-            self.icons.draw(g, Icon::Back, 56.0 + 12.0, 38.0 + 12.0, 30.0, if back_focused { acc.fg } else { TEXT });
-            if back_focused {
-                let tip = tr("Go Back");
-                let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
-                glass::lglass_shell(g, 56.0 + 54.0 + 12.0, 47.0, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
-                t.draw_centered(g, tip, 56.0 + 54.0 + 12.0 + tw / 2.0, 53.0, 20, Weight::Bold, TEXT);
-            }
+            // Frosted glass "Go Back" button & live Clock pill.
+            self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), self.pl_focus == PlFocus::Back, false);
 
             let clock = local_clock();
             let cw = t.measure(&clock, 26, Weight::Bold) + 44.0;
@@ -186,19 +173,54 @@ impl App {
         t.draw(g, &text, x + 24.0, y + 50.0, 22, Weight::Regular, rgba(60, 60, 72, 255));
     }
 
+    /// Shared Back button across player overlay, Options, QR, Category, Channel, and SignIn.
+    /// Respects `prefs.button_style` (`Icons` = 54x54 circle with tooltip when focused; `Text` = text pill)
+    /// and always registers `Hit::Back`.
+    pub(super) fn draw_back_btn(&mut self, g: &mut Gfx, t: &mut Text, x: f32, y: f32, label: &'static str, focused: bool, liquid: bool) {
+        let acc = self.accent.cur;
+        let btex = self.glass_bg.tex_id();
+        let h = 54.0;
+        let r = h / 2.0;
+        let fg = if focused { acc.fg } else { TEXT };
+        match self.prefs.button_style {
+            ButtonStyle::Icons => {
+                self.hit(x, y, h, h, Hit::Back);
+                if focused {
+                    glass::lglass_accent(g, x, y, h, h, r, 1.0, &acc);
+                } else if liquid {
+                    glass::lglass_liquid(g, btex, x, y, h, h, r, 0.92, 0.14, 1, self.time_s, &acc);
+                } else {
+                    glass::lglass_shell(g, x, y, h, h, r, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
+                }
+                self.icons.draw(g, Icon::Back, x + 12.0, y + 12.0, 30.0, fg);
+                if focused {
+                    let tip = tr("Go Back");
+                    let tw = t.measure(tip, 20, Weight::Bold) + 28.0;
+                    glass::lglass_shell(g, x + h + 12.0, y + 9.0, tw, 36.0, 18.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.25);
+                    t.draw_centered(g, tip, x + h + 12.0 + tw / 2.0, y + 15.0, 20, Weight::Bold, TEXT);
+                }
+            }
+            ButtonStyle::Text => {
+                let w = (t.measure(label, 24, Weight::Bold) + 48.0).max(152.0);
+                self.hit(x, y, w, h, Hit::Back);
+                if focused {
+                    glass::lglass_accent(g, x, y, w, h, r, 1.0, &acc);
+                } else if liquid {
+                    glass::lglass_liquid(g, btex, x, y, w, h, r, 0.92, 0.14, 1, self.time_s, &acc);
+                } else {
+                    glass::lglass_shell(g, x, y, w, h, r, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
+                }
+                t.draw_centered(g, label, x + w / 2.0, y + 13.0, 24, Weight::Bold, fg);
+            }
+        }
+    }
+
     /// The player's options page (bolli options.ts): Go Back alone over full-width rows.
     pub(super) fn draw_options(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.orbs.draw(g, 0.95, &acc);
-        if self.opt_focus.is_none() {
-            glass::lglass_accent(g, 56.0, 38.0, 174.0, 54.0, 27.0, 1.0, &acc);
-            t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 51.0, 24, Weight::Bold, acc.fg);
-        } else {
-            glass::lglass_shell(g, 56.0, 38.0, 174.0, 54.0, 27.0, rgba(18, 17, 28, 175), 1.0, &acc, 0.15);
-            t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 51.0, 24, Weight::Bold, TEXT);
-        }
-        self.hit(56.0, 38.0, 174.0, 54.0, Hit::Back);
+        self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), self.opt_focus.is_none(), false);
         let (rh, top, w) = (120.0, 180.0, W - 2.0 * LEFT);
         for (i, o) in self.opt_rows().iter().enumerate() {
             let y = top + i as f32 * rh;
@@ -221,8 +243,7 @@ impl App {
     pub(super) fn draw_qr_page(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         self.orbs.draw(g, 0.95, &acc);
-        glass::lglass_accent(g, 56.0, 38.0, 174.0, 54.0, 27.0, 1.0, &acc);
-        t.draw_centered(g, tr("‹  Go Back"), 56.0 + 87.0, 51.0, 24, Weight::Bold, acc.fg);
+        self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), true, false);
         let Some((title, text, url, qr)) = &self.qr_page else { return };
         t.draw(g, title, 156.0, 300.0, 56, Weight::Bold, TEXT);
         for (i, line) in t.wrap(text, 28, Weight::Regular, 900.0, 3).iter().enumerate() {

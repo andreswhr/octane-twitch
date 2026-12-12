@@ -10,6 +10,28 @@ use std::path::{Path, PathBuf};
 /// File name inside the app's `data/` directory (`data/prefs.json`).
 pub const FILE_NAME: &str = "prefs.json";
 
+/// Global button and top-tab presentation (`Settings › General`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ButtonStyle {
+    Icons,
+    Text,
+}
+
+impl Default for ButtonStyle {
+    fn default() -> Self {
+        Self::Icons
+    }
+}
+
+impl ButtonStyle {
+    pub const ALL: &'static [Self] = &[Self::Icons, Self::Text];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+}
+
 /// UI language preference (default: follow the TV's system locale).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -374,6 +396,7 @@ pub struct Prefs {
     /// A key of [`ACCENTS`]: `"dynamic"` or one fixed colour.
     pub accent: String,
     pub language: Language,
+    pub button_style: ButtonStyle,
 
     // ---- Playback ----
     /// Remembered starting quality (`None` = Auto).
@@ -430,6 +453,7 @@ impl Default for Prefs {
             history_mode: HistoryMode::Favorites,
             accent: "dynamic".into(),
             language: Language::System,
+            button_style: ButtonStyle::Icons,
 
             remembered_quality: None,
             ads_notice: true,
@@ -499,6 +523,7 @@ impl Prefs {
             field!(history_mode);
             field!(accent);
             field!(language);
+            field!(button_style);
             field!(remembered_quality);
             field!(ads_notice);
             field!(mature_warning);
@@ -708,6 +733,17 @@ mod tests {
         assert_eq!(StartPage::Home.step(1), StartPage::History);
         assert_eq!(StartPage::Home.step(-1), StartPage::Search);
         assert_eq!(ChatSize::Medium.scale(), 1.0);
+    }
+
+    #[test]
+    fn button_style_serde_and_default() {
+        assert_eq!(Prefs::default().button_style, ButtonStyle::Icons);
+        assert_eq!(serde_json::to_string(&ButtonStyle::Icons).unwrap(), "\"icons\"");
+        assert_eq!(serde_json::to_string(&ButtonStyle::Text).unwrap(), "\"text\"");
+        assert_eq!(serde_json::from_str::<ButtonStyle>("\"icons\"").unwrap(), ButtonStyle::Icons);
+        assert_eq!(serde_json::from_str::<ButtonStyle>("\"text\"").unwrap(), ButtonStyle::Text);
+        assert_eq!(ButtonStyle::Icons.step(1), ButtonStyle::Text);
+        assert_eq!(ButtonStyle::Text.step(1), ButtonStyle::Icons);
     }
 
     #[test]
