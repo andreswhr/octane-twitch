@@ -93,6 +93,10 @@ impl App {
                 self.screen = Screen::ChatSettings;
                 return;
             }
+            Set::Download if k == Key::Ok => {
+                self.start_dl(None);
+                return;
+            }
             Set::WatchHistory => {
                 self.prefs.history_mode = self.prefs.history_mode.step(if k == Key::Left { -1 } else { 1 });
                 // (History's item comes or goes before Settings': focus stays on Settings)
@@ -234,6 +238,11 @@ impl App {
                 tr("Favorites shows pictures only; OK still starts a past broadcast at once.").into()
             }),
             Set::Chat => (tr("Live Chat"), String::new(), crate::chatset::summary(&self.prefs)),
+            Set::Download => (
+                tr("Download from Phone"),
+                String::new(),
+                tr("OK shows a QR code: paste a Twitch video or clip link on your phone to download it.").into(),
+            ),
             // bolli settings.ts HISTORY, CLEAR, LIVE_ROW, ALL_ROW (docs/SETTINGS.md).
             Set::WatchHistory => match self.prefs.history_mode {
                 HistoryMode::Favorites => (tr("Watch History"), tr("In Favorites").into(), tr("What you watched, in a Continue Watching row at the top of Favorites. Kept only on this TV.").into()),

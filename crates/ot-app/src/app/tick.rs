@@ -22,6 +22,16 @@ impl App {
         self.tick_refresh(catalog);
         self.tick_scroll(dt);
         self.update_tick(player);
+        if let Some(dl) = &self.dl {
+            if self.screen != Screen::Qr {
+                self.dl = None;
+            } else if !dl.alive() {
+                self.dl = None;
+                self.qr_page = None;
+                self.screen = self.qr_back;
+                self.toast(tr("The download page closed after 10 minutes."));
+            }
+        }
     }
 
     /// True while on the player screen and no keyboard/modal expects pointer input.

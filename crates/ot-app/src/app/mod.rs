@@ -172,6 +172,7 @@ enum Set {
     KeepPreview,
     PipOnBack,
     Chat,
+    Download,
     WatchHistory,
     ClearHistory,
     LiveRow,
@@ -182,7 +183,7 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 21] = [
+const SETTINGS: [Set; 22] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
@@ -197,6 +198,7 @@ const SETTINGS: [Set; 21] = [
     Set::KeepPreview,
     Set::PipOnBack,
     Set::Chat,
+    Set::Download,
     Set::LiveRow,
     Set::AllRow,
     Set::FavPreviews,
@@ -353,6 +355,7 @@ enum PlFocus {
 enum Opt {
     ChatSettings,
     ReportVideo,
+    Download,
     ReportChannel,
     NotInterested,
 }
@@ -609,6 +612,9 @@ pub struct App {
     /// The options page: its focused row (None: Go Back), and a QR page over it (title, text, address, code).
     opt_focus: Option<usize>,
     qr_page: Option<(String, String, String, qrcodegen::QrCode)>,
+    qr_back: Screen,
+    /// Ephemeral LAN download server, alive only while its QR page is open.
+    dl: Option<ot_core::dlserve::DlServer>,
     /// Not interested's "Are you sure?" (its focused button).
     ni_focus: usize,
     /// Where Settings › Live Chat goes back to (Settings, or the player from its options).
@@ -776,6 +782,8 @@ impl App {
             clip_video: None,
             opt_focus: Some(0),
             qr_page: None,
+            qr_back: Screen::Options,
+            dl: None,
             ni_focus: 0,
             chatset_back: Screen::Settings,
             follow_ask: None,

@@ -123,9 +123,11 @@ impl App {
             Screen::Player => self.live_key(k, player, catalog),
             Screen::Options => self.options_key(k, player),
             Screen::Qr => {
-                if matches!(k, Key::Back | Key::Ok) {
+                let close = if self.dl.is_some() { k == Key::Back } else { matches!(k, Key::Back | Key::Ok) };
+                if close {
                     self.qr_page = None;
-                    self.screen = Screen::Options;
+                    self.dl = None;
+                    self.screen = self.qr_back;
                 }
             }
             Screen::NotInterested => match k {

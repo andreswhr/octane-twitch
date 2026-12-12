@@ -326,6 +326,9 @@ impl App {
         if kind == Kind::Video {
             v.push(Opt::ReportVideo);
         }
+        if (kind == Kind::Video && !self.vod_rec) || kind == Kind::Clip {
+            v.push(Opt::Download);
+        }
         v.push(Opt::ReportChannel);
         v.push(Opt::NotInterested);
         v
@@ -335,6 +338,7 @@ impl App {
         match o {
             Opt::ChatSettings => (tr("Chat Settings"), tr("Where the chat shows and how it looks")),
             Opt::ReportVideo => (tr("Report Video"), tr("Is this video violating ToS? Tell us about it!")),
+            Opt::Download => (tr("Download to Your Phone"), tr("Get this video on your phone, straight from Twitch")),
             Opt::ReportChannel => (tr("Report Channel"), tr("Is this channel violating ToS? Tell us about it!")),
             Opt::NotInterested => (tr("Not interested in this channel?"), tr("We won't recommend it to you anymore")),
         }
@@ -360,11 +364,31 @@ impl App {
                 }
                 Some(Opt::ReportVideo) => {
                     let id = self.playing.as_ref().map(|c| c.id.clone()).unwrap_or_default();
-                    self.open_qr(tr("Report Video?"), tr("Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser"), &format!("https://www.twitch.tv/videos/{id}"));
+                    self.open_qr(
+                        tr("Report Video?"),
+                        tr("Scan the QR code to report this video using the Twitch mobile app, or visit the URL in your desktop browser"),
+                        &format!("https://www.twitch.tv/videos/{id}"),
+                        Screen::Options,
+                    );
+                }
+                Some(Opt::Download) => {
+                    let target = self.playing.as_ref().and_then(|c| match c.kind {
+                        Kind::Video => Some(ot_core::dlserve::Target::Video(c.id.clone())),
+                        Kind::Clip => Some(ot_core::dlserve::Target::Clip(c.id.clone())),
+                        _ => None,
+                    });
+                    if target.is_some() {
+                        self.start_dl(target);
+                    }
                 }
                 Some(Opt::ReportChannel) => {
                     let login = self.play_login();
-                    self.open_qr(tr("Report Channel?"), tr("Scan the QR code to open the reporting flow on your mobile device"), &format!("https://www.twitch.tv/{login}/report"));
+                    self.open_qr(
+                        tr("Report Channel?"),
+                        tr("Scan the QR code to open the reporting flow on your mobile device"),
+                        &format!("https://www.twitch.tv/{login}/report"),
+                        Screen::Options,
+                    );
                 }
                 Some(Opt::NotInterested) => {
                     if self.account.is_none() {
@@ -395,10 +419,48 @@ impl App {
         self.show_overlay();
     }
 
-    pub(super) fn open_qr(&mut self, title: &str, text: &str, url: &str) {
+    pub(super) fn open_qr(&mut self, title: &str, text: &str, url: &str, back: Screen) {
         if let Ok(q) = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium) {
             self.qr_page = Some((title.into(), text.into(), url.into(), q));
+            self.qr_back = back;
             self.screen = Screen::Qr;
+        }
+    }
+
+    /// Starts the ephemeral LAN download server and opens its QR page (Settings or player Options).
+    pub(super) fn start_dl(&mut self, target: Option<ot_core::dlserve::Target>) {
+        if ot_core::dlserve::local_ip().is_none() {
+            self.toast(tr("This TV isn't on a local network."));
+            return;
+        }
+        let dl_log: ot_core::server::Log = std::sync::Arc::new(|s| crate::log(s));
+        let srv = match ot_core::dlserve::DlServer::start(self.auth_token.clone(), Duration::from_secs(600), dl_log) {
+            Ok(s) => s,
+            Err(e) => {
+                crate::log(&format!("dl: start error: {e:#}"));
+                self.toast(tr("The download page couldn't start."));
+                return;
+            }
+        };
+        let url = match &target {
+            Some(ot_core::dlserve::Target::Video(id)) => format!("{}v/{id}", srv.url),
+            Some(ot_core::dlserve::Target::Clip(slug)) => format!("{}c/{slug}", srv.url),
+            None => srv.url.clone(),
+        };
+        self.dl = Some(srv);
+        match target {
+            None => self.open_qr(
+                tr("Download a Video"),
+                tr("Scan the QR code with a phone on this TV's network, then paste a Twitch video or clip link."),
+                &url,
+                Screen::Settings,
+            ),
+            Some(_) => self.open_qr(
+                tr("Download to Your Phone"),
+                tr("Scan the QR code with a phone on this TV's network. Keep this page open while a single file downloads."),
+                &url,
+                Screen::Options,
+            ),
         }
     }
 
