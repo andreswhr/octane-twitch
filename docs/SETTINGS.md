@@ -19,7 +19,8 @@ app folder (`crates/ot-core/src/prefs.rs`). Unknown or missing keys fall back to
 | Your Profile | — | — | Opens the profile page to sign out, or the sign-in page (device code and QR) when signed out. |
 | Start Page | Home, History, Favorites, Following, Browse, Search | Home | The page the app opens on. Following needs a signed-in account and History needs its own page; otherwise the app opens on Home. |
 | Accent Color | From the artwork, Purple, Violet, Fuchsia, Pink, Rose, Red, Orange, Amber, Gold, Lime, Green, Emerald, Teal, Cyan, Sky, Blue, Indigo, Graphite | From the artwork | From the artwork follows the colors of the channel or game in focus; a fixed colour holds on every screen. The colors are Stremio Origin's. |
-| Language | System, English, Español (España) | System | The language of the app's texts. System follows the TV's UI locale (`es-*` uses Spanish, everything else uses English). |
+| Language | System, English, Español (España), Русский (beta), Français (beta) | System | The language of the app's texts. System follows the TV's UI locale (`es-*`, `ru-*`, and `fr-*` map to Spanish, Russian, and French; everything else uses English). |
+| Button Style | Icons, Text | Icons | Icons shows icon buttons with focus tooltips and compact icon tabs in the top bar. Text restores bolli-twitch's text labels everywhere (the top bar still switches to icon tabs automatically if translated labels would overflow). |
 | Watch History | In Favorites, Own Page, Off | In Favorites | Where the local watch history shows: a Continue Watching row in Favorites, its own page in the menu, or hidden. It is kept on the TV in every case. |
 | Clear History | action | — | Empties Watch History after a confirmation. Past broadcasts still resume where you stopped. |
 | Mature Content Warning | On, Off | Off | When on, mature streams ask "Just one second..." first, once per channel. Twitch's age and region restrictions always apply. |
