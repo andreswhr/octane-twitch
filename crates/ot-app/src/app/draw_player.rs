@@ -114,7 +114,7 @@ impl App {
             }
             // The viewer's channel points (signed in).
             if let Some(b) = self.watch.as_ref().and_then(|w| w.balance) {
-                let label = trf("{0} points", &[&catalog::count(b)]);
+                let label = trn("{0} point", "{0} points", b, &[&catalog::count(b)]);
                 let pw = t.measure(&label, 22, Weight::Bold) + 48.0;
                 let (px, py) = (LEFT, H - 120.0 - 70.0 - 260.0);
                 g.rrect(px, py, pw, 40.0, 20.0, rgba(20, 18, 28, 200));
@@ -291,7 +291,7 @@ impl App {
         let line = match &self.rw.behind {
             Some(l) if l.viewers > 0 => format!("{}  •  {}", l.subtitle, catalog::viewers(l.viewers)),
             Some(l) => l.subtitle.clone(),
-            None => trf("{0}  •  {1} views  •  {2}", &[&c.subtitle, &catalog::count(c.viewers), &c.date]),
+            None => format!("{}  •  {}  •  {}", c.subtitle, catalog::views(c.viewers), c.date),
         };
         let line = t.fit(&line, 24, Weight::Regular, text_w.min(1500.0));
         t.draw(g, &line, tx, y + 94.0, 24, Weight::Regular, MUTED);

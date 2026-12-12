@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use ot_core::i18n::{tr, trf};
+use ot_core::i18n::{tr, trf, trn};
 use ot_core::twitch::{LiveStream, Twitch};
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -341,11 +341,12 @@ pub fn count(n: u64) -> String {
 pub fn viewers(n: u64) -> String {
     // As Twitch's TV app writes them: 1,234 viewers (bolli format.ts).
     let c = count(n);
-    if n == 1 {
-        trf("{0} viewer", &[&c])
-    } else {
-        trf("{0} viewers", &[&c])
-    }
+    trn("{0} viewer", "{0} viewers", n, &[&c])
+}
+
+pub fn views(n: u64) -> String {
+    let c = count(n);
+    trn("{0} view", "{0} views", n, &[&c])
 }
 
 pub struct Catalog {

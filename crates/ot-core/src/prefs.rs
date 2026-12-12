@@ -17,6 +17,8 @@ pub enum Language {
     System,
     English,
     Spanish,
+    Russian,
+    French,
 }
 
 impl Default for Language {
@@ -26,7 +28,7 @@ impl Default for Language {
 }
 
 impl Language {
-    pub const ALL: &'static [Self] = &[Self::System, Self::English, Self::Spanish];
+    pub const ALL: &'static [Self] = &[Self::System, Self::English, Self::Spanish, Self::Russian, Self::French];
 
     pub fn step(self, delta: isize) -> Self {
         cycle(Self::ALL, self, delta)
@@ -37,6 +39,8 @@ impl Language {
             Self::System => system,
             Self::English => crate::i18n::Lang::En,
             Self::Spanish => crate::i18n::Lang::EsEs,
+            Self::Russian => crate::i18n::Lang::Ru,
+            Self::French => crate::i18n::Lang::Fr,
         }
     }
 }
@@ -704,6 +708,20 @@ mod tests {
         assert_eq!(StartPage::Home.step(1), StartPage::History);
         assert_eq!(StartPage::Home.step(-1), StartPage::Search);
         assert_eq!(ChatSize::Medium.scale(), 1.0);
+    }
+
+    #[test]
+    fn language_serde_and_resolve() {
+        assert_eq!(serde_json::to_string(&Language::Russian).unwrap(), "\"russian\"");
+        assert_eq!(serde_json::to_string(&Language::French).unwrap(), "\"french\"");
+        assert_eq!(serde_json::from_str::<Language>("\"russian\"").unwrap(), Language::Russian);
+        assert_eq!(serde_json::from_str::<Language>("\"french\"").unwrap(), Language::French);
+        assert_eq!(Language::Russian.resolve(crate::i18n::Lang::En), crate::i18n::Lang::Ru);
+        assert_eq!(Language::French.resolve(crate::i18n::Lang::En), crate::i18n::Lang::Fr);
+        assert_eq!(Language::System.resolve(crate::i18n::Lang::Ru), crate::i18n::Lang::Ru);
+        assert_eq!(Language::Spanish.step(1), Language::Russian);
+        assert_eq!(Language::Russian.step(1), Language::French);
+        assert_eq!(Language::French.step(1), Language::System);
     }
 
     #[test]

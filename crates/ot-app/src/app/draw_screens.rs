@@ -214,7 +214,7 @@ impl App {
                 g.rrect(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, rgba(16, 14, 22, 185));
                 g.ring(cx + 12.0, cy + 12.0, lw, 30.0, 15.0, 1.0, rgba(255, 255, 255, 42));
                 t.draw(g, &len, cx + 23.0, cy + 16.0, 17, Weight::Bold, TEXT);
-                let v = trf("{0} views", &[&catalog::count(c.viewers)]);
+                let v = catalog::views(c.viewers);
                 let vw = t.measure(&v, 18, Weight::Bold) + 22.0;
                 g.rrect(cx + 12.0, cy + ch - 40.0, vw, 28.0, 14.0, rgba(14, 13, 22, 180));
                 t.draw(g, &v, cx + 23.0, cy + ch - 36.0, 18, Weight::Bold, TEXT);
@@ -314,7 +314,7 @@ impl App {
                     t.draw(g, line, LEFT, y0 + 50.0 + i as f32 * 56.0, 44, Weight::Bold, TEXT);
                 }
                 g.circle(LEFT + 5.0, y0 + 192.0, 4.5, acc.acc2);
-                let line = trf("{0}  •  {1}  •  {2} views  •  {3}", &[&c.login, &catalog::clock(c.length), &catalog::count(c.viewers), &c.date]);
+                let line = format!("{}  •  {}  •  {}  •  {}", c.login, catalog::clock(c.length), catalog::views(c.viewers), c.date);
                 t.draw(g, &line, LEFT + 18.0, y0 + 178.0, 25, Weight::Regular, MUTED);
             }
         }
@@ -720,7 +720,7 @@ impl App {
         }
 
         t.draw(g, &c.display_name, x, ay + 48.0, 56, Weight::Bold, TEXT);
-        let fol = trf("{0} followers", &[&catalog::count(c.followers)]);
+        let fol = trn("{0} follower", "{0} followers", c.followers, &[&catalog::count(c.followers)]);
         g.circle(x + 5.0, ay + 136.0, 4.5, acc.acc2);
         t.draw(g, &fol, x + 18.0, ay + 122.0, 26, Weight::Regular, MUTED);
 

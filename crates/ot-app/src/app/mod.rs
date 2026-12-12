@@ -22,7 +22,7 @@ use crate::ui::text::{Text, Weight};
 use std::time::{Duration, Instant};
 use ot_core::browse::{ChannelInfo, SuggestKind, Suggestion};
 use ot_core::gate::{self, Failure, GateInfo};
-use ot_core::i18n::{self, tr, trf, Lang};
+use ot_core::i18n::{self, tr, trf, trn, Lang};
 use ot_core::vodplay::{self, ResumeEntry, SeekTrack};
 use ot_core::favorites::{self as favcore, FavoriteState, FavoritesList, FeedCache, LatestFeed};
 use ot_core::history::{self as hist, HistoryAnswer, WatchHistory};

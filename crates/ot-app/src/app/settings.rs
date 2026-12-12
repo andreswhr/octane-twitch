@@ -166,12 +166,11 @@ impl App {
             }
             Set::Language => {
                 let val = match self.prefs.language {
-                    Language::System => match self.sys_lang {
-                        Lang::EsEs => tr("System (Español)").into(),
-                        Lang::En => tr("System (English)").into(),
-                    },
-                    Language::English => "English".into(),
-                    Language::Spanish => "Español (España)".into(),
+                    Language::System => trf("System ({0})", &[self.sys_lang.native_name()]),
+                    Language::English => Lang::En.native_name().into(),
+                    Language::Spanish => Lang::EsEs.native_name().into(),
+                    Language::Russian => Lang::Ru.native_name().into(),
+                    Language::French => Lang::Fr.native_name().into(),
                 };
                 (tr("Language"), val, tr("The language of the app's texts. System follows the TV.").into())
             }
@@ -220,11 +219,12 @@ impl App {
             } else {
                 let n = self.history.len();
                 let ns = n.to_string();
-                if n == 1 {
-                    trf("Takes everything out of Watch History ({0} item). OK asks first.", &[&ns])
-                } else {
-                    trf("Takes everything out of Watch History ({0} items). OK asks first.", &[&ns])
-                }
+                trn(
+                    "Takes everything out of Watch History ({0} item). OK asks first.",
+                    "Takes everything out of Watch History ({0} items). OK asks first.",
+                    n as u64,
+                    &[&ns],
+                )
             }),
             Set::LiveRow => (tr("Live Now Row"), on(self.prefs.favorites_live_row), if self.prefs.favorites_live_row {
                 tr("Favorites shows the favorites that are live in a row of their own.").into()

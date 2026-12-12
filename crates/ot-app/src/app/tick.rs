@@ -130,7 +130,7 @@ impl App {
                     w.claim.store(self.prefs.claim_points_bonus, std::sync::atomic::Ordering::Relaxed);
                     if let Some(p) = w.tick() {
                         let ps = p.to_string();
-                        self.toast(&trf("+{0} channel points", &[&ps]));
+                        self.toast(&trn("+{0} channel point", "+{0} channel points", p, &[&ps]));
                     }
                 }
             }
