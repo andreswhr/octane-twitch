@@ -433,8 +433,7 @@ mod tests {
     #[test]
     fn every_tr_key_translated() {
         let files = all_source_files();
-        // Expanded to [Lang::EsEs, Lang::Ru, Lang::Fr] once ru/fr catalogs are completed in step 8.
-        for lang in [Lang::EsEs] {
+        for lang in [Lang::EsEs, Lang::Ru, Lang::Fr] {
             let tbl = table(lang);
             let mut missing = BTreeSet::new();
             for f in &files {
