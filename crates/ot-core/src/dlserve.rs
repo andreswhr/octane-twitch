@@ -246,18 +246,10 @@ pub fn html_escape(s: &str) -> String {
     out
 }
 
-/// `"<channel> - <title> (<quality>)"` made safe for a file name: no `/ \ : * ? " < > |`, no control
-/// characters, at most 120 characters, with the extension added.
-pub fn file_name(channel: &str, title: &str, quality: &str, ext: &str) -> String {
-    let base = match (channel.trim(), title.trim()) {
-        ("", "") => format!("twitch ({quality})"),
-        ("", t) => format!("{t} ({quality})"),
-        (c, "") => format!("{c} ({quality})"),
-        (c, t) => format!("{c} - {t} ({quality})"),
-    };
-    let mut clean = String::with_capacity(base.len());
+fn sanitize_part(s: &str) -> String {
+    let mut clean = String::with_capacity(s.len());
     let mut prev_space = false;
-    for ch in base.chars() {
+    for ch in s.trim().chars() {
         if ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
             if !prev_space && !clean.is_empty() {
                 clean.push(' ');
@@ -275,10 +267,31 @@ pub fn file_name(channel: &str, title: &str, quality: &str, ext: &str) -> String
             prev_space = false;
         }
     }
-    let trimmed = clean.trim_matches(|c: char| c == ' ' || c == '.');
-    let mut stem: String = trimmed.chars().take(120).collect();
-    let stem_trimmed = stem.trim_end_matches(|c: char| c == ' ' || c == '.').to_string();
-    stem = if stem_trimmed.is_empty() { "twitch".to_string() } else { stem_trimmed };
+    clean.trim_matches(|c: char| c == ' ' || c == '.').to_string()
+}
+
+/// `"<channel> - <title> (<quality>)"` made safe for a file name: no `/ \ : * ? " < > |`, no control
+/// characters, at most 120 characters (truncating only the title/channel part so `(<quality>)` stays
+/// intact), with the extension added.
+pub fn file_name(channel: &str, title: &str, quality: &str, ext: &str) -> String {
+    let c = sanitize_part(channel);
+    let t = sanitize_part(title);
+    let q = sanitize_part(quality);
+    let suffix = if q.is_empty() { String::new() } else { format!(" ({q})") };
+    let budget = 120usize.saturating_sub(suffix.chars().count());
+    let raw_head = match (c.as_str(), t.as_str()) {
+        ("", "") => "twitch".to_string(),
+        ("", t) => t.to_string(),
+        (c, "") => c.to_string(),
+        (c, t) => format!("{c} - {t}"),
+    };
+    let head: String = raw_head.chars().take(budget).collect();
+    let head = head.trim_end_matches(|ch: char| ch == ' ' || ch == '.' || ch == '-').trim_end();
+    let stem = if head.is_empty() {
+        format!("twitch{suffix}")
+    } else {
+        format!("{head}{suffix}")
+    };
     let ext = ext.trim_start_matches('.');
     format!("{stem}.{ext}")
 }
@@ -408,6 +421,7 @@ pub fn page_video(
 pub fn page_clip(token: &str, slug: &str, title: &str, qualities: &[String]) -> String {
     let back_lbl = html_escape(tr("Go Back"));
     let file_lbl = html_escape(tr("Single file"));
+    let esc_slug = html_escape(slug);
     let mut body = format!(
         "<a class=\"back\" href=\"/{token}/\">&lsaquo; {back_lbl}</a><h2>{}</h2>",
         html_escape(title),
@@ -416,7 +430,7 @@ pub fn page_clip(token: &str, slug: &str, title: &str, qualities: &[String]) -> 
         body.push_str(&format!(
             "<div class=\"card\">\
              <div class=\"qhead\"><span class=\"qname\">{}</span></div>\
-             <a class=\"btn\" href=\"/{token}/c/{slug}/{i}.mp4\">{file_lbl} (.mp4)</a>\
+             <a class=\"btn\" href=\"/{token}/c/{esc_slug}/{i}.mp4\">{file_lbl} (.mp4)</a>\
              </div>",
             html_escape(qname),
         ));
@@ -1136,7 +1150,7 @@ fn handle_clip(stream: &mut TcpStream, shared: &Shared, slug: &str, head: bool) 
         }
     };
     let qualities: Vec<String> = clip.files.iter().map(|f| f.name.clone()).collect();
-    let html = page_clip(&shared.token, &clip.slug, &clip.title, &qualities);
+    let html = page_clip(&shared.token, slug, &clip.title, &qualities);
     let _ = write_simple(stream, 200, "OK", "text/html; charset=utf-8", html.as_bytes(), head);
     (shared.log)(&format!("dl: c/{slug} 200 ({} qualities)", qualities.len()));
 }
@@ -1237,8 +1251,17 @@ mod tests {
         assert_eq!(file_name("ch:a/n", "hi*world?", "1080p60", "mp4"), "ch a n - hi world (1080p60).mp4");
         let long = "ñ".repeat(150);
         let f = file_name("chan", &long, "720p", "ts");
-        assert!(f.ends_with(".ts"));
+        assert!(f.ends_with(" (720p).ts"), "quality suffix lost: {f}");
         assert!(f.chars().count() <= 123);
+    }
+
+    #[test]
+    fn page_clip_escapes_slug_and_title() {
+        i18n::set(Lang::En);
+        let html = page_clip("tok", "bad\"slug", "<b>clip</b>", &["1080p60".into()]);
+        assert!(!html.contains("bad\"slug"));
+        assert!(html.contains("/tok/c/bad&quot;slug/0.mp4"));
+        assert!(html.contains("&lt;b&gt;clip&lt;/b&gt;"));
     }
 
     #[test]
