@@ -950,7 +950,10 @@ fn stream_url_to_socket(
         if n == 0 {
             break;
         }
-        if stream.write_all(&buf[..n]).is_err() {
+        if write!(stream, "{n:X}\r\n").is_err()
+            || stream.write_all(&buf[..n]).is_err()
+            || stream.write_all(b"\r\n").is_err()
+        {
             return Err(true);
         }
     }
@@ -1001,12 +1004,10 @@ fn handle_video_file(stream: &mut TcpStream, shared: &Shared, id: &str, idx: usi
     let fname = file_name(&channel, &title, &v.name, ext);
     let cd = content_disposition(&fname);
 
-    if write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Disposition: {cd}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-    )
-    .is_err()
-    {
+    let hdr = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Disposition: {cd}\r\nTransfer-Encoding: chunked\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(hdr.as_bytes()).is_err() {
         return;
     }
     let _ = stream.flush();
@@ -1076,6 +1077,7 @@ fn handle_video_file(stream: &mut TcpStream, shared: &Shared, id: &str, idx: usi
         sent += 1;
         shared.touch();
     }
+    let _ = stream.write_all(b"0\r\n\r\n");
     let _ = stream.flush();
     (shared.log)(&format!("dl: v/{id}/{idx}.{ext} 200 {sent} segs"));
 }
