@@ -239,21 +239,31 @@ impl App {
         }
     }
 
-    /// Twitch's QR pages (bolli qr.ts): a title, its line and the address, the code at the right.
+    /// Twitch's QR pages (bolli qr.ts): frosted glass text column at the left, shadowed white QR card at the right.
     pub(super) fn draw_qr_page(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         self.orbs.draw(g, 0.95, &acc);
         self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), true, false);
         let Some((title, text, url, qr)) = &self.qr_page else { return };
-        t.draw(g, title, 156.0, 300.0, 56, Weight::Bold, TEXT);
-        for (i, line) in t.wrap(text, 28, Weight::Regular, 900.0, 3).iter().enumerate() {
-            t.draw(g, line, 156.0, 390.0 + i as f32 * 40.0, 28, Weight::Regular, MUTED);
+
+        // Left frosted glass info column (Stremio Origin qrcard.c style).
+        let (cx, cy, cw, ch) = (116.0, 220.0, 980.0, 640.0);
+        g.shadow(cx, cy + 14.0, cw, ch, 32.0, 36.0, rgba(0, 0, 0, 140));
+        glass::lglass_shell(g, cx, cy, cw, ch, 32.0, rgba(18, 17, 28, 215), 1.0, &acc, 0.22);
+        glass::lglass_rim(g, cx, cy, cw, ch, 32.0, 1.0, 0.25);
+        t.draw(g, title, cx + 56.0, cy + 80.0, 54, Weight::Bold, TEXT);
+        for (i, line) in t.wrap(text, 28, Weight::Regular, cw - 112.0, 4).iter().enumerate() {
+            t.draw(g, line, cx + 56.0, cy + 172.0 + i as f32 * 40.0, 28, Weight::Regular, MUTED);
         }
-        t.draw(g, url, 156.0, 540.0, 28, Weight::Bold, acc.acc2);
+        let fit_url = t.fit(url, 26, Weight::Bold, cw - 112.0);
+        t.draw(g, &fit_url, cx + 56.0, cy + ch - 110.0, 26, Weight::Bold, acc.acc2);
+
+        // Right shadowed white QR card.
         let n = qr.size();
         let m = (440.0 / n as f32).floor();
         let side = m * n as f32;
-        let (qx, qy) = (1450.0 - side / 2.0, H / 2.0 - side / 2.0);
+        let (qx, qy) = (1490.0 - side / 2.0, H / 2.0 - side / 2.0);
+        g.shadow(qx - 34.0, qy - 20.0, side + 68.0, side + 68.0, 28.0, 40.0, rgba(0, 0, 0, 165));
         g.rrect(qx - 34.0, qy - 34.0, side + 68.0, side + 68.0, 28.0, 0xffffffff);
         for y in 0..n {
             for x in 0..n {
@@ -264,17 +274,26 @@ impl App {
         }
     }
 
-    /// bolli not-interested.ts: "Are you sure?" with Go Back and Yes, I'm sure.
+    /// bolli not-interested.ts: "Are you sure?" inside a centered frosted glass card.
     pub(super) fn draw_not_interested(&mut self, g: &mut Gfx, t: &mut Text) {
         let acc = self.accent.cur;
         self.orbs.draw(g, 0.95, &acc);
+        let (cw, ch) = (1080.0, 400.0);
+        let (cx, cy) = ((W - cw) / 2.0, (H - ch) / 2.0);
+        g.shadow(cx, cy + 14.0, cw, ch, 32.0, 38.0, rgba(0, 0, 0, 150));
+        glass::lglass_shell(g, cx, cy, cw, ch, 32.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.24);
+        glass::lglass_rim(g, cx, cy, cw, ch, 32.0, 1.0, 0.25);
+
         let name = self.pl_channel.as_ref().map(|c| c.display_name.clone()).unwrap_or_default();
-        t.draw_centered(g, tr("Are you sure?"), W / 2.0, 400.0, 52, Weight::Bold, TEXT);
-        t.draw_centered(g, &trf("We will no longer recommend content by {0} to you.", &[&name]), W / 2.0, 480.0, 28, Weight::Regular, MUTED);
+        t.draw_centered(g, tr("Are you sure?"), W / 2.0, cy + 56.0, 50, Weight::Bold, TEXT);
+        let body = trf("We will no longer recommend content by {0} to you.", &[&name]);
+        for (i, line) in t.wrap(&body, 28, Weight::Regular, cw - 120.0, 2).iter().enumerate() {
+            t.draw_centered(g, line, W / 2.0, cy + 142.0 + i as f32 * 40.0, 28, Weight::Regular, MUTED);
+        }
         for (i, label) in [tr("Go Back"), tr("Yes, I'm sure")].iter().enumerate() {
-            let w = 300.0;
+            let w = (t.measure(label, 26, Weight::Bold) + 72.0).max(300.0);
             let x = W / 2.0 - w - 12.0 + i as f32 * (w + 24.0);
-            let y = 580.0;
+            let y = cy + ch - 110.0;
             if i == self.ni_focus {
                 glass::lglass_accent(g, x, y, w, 64.0, 32.0, 1.0, &acc);
                 t.draw_centered(g, label, x + w / 2.0, y + 18.0, 26, Weight::Bold, acc.fg);
@@ -347,28 +366,42 @@ impl App {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.draw_backdrop(g, img, true, 0.85);
+        self.orbs.draw(g, 0.85, &acc);
 
-        if let Some(c) = self.playing.as_ref().filter(|_| !self.prompt.no_art && !self.prompt.buttons.iter().any(|b| b.1 == Act::Cancel)) {
-            g.shadow(140.0, 356.0, 640.0, 360.0, 22.0, 36.0, rgba(0, 0, 0, 150));
+        let art = self
+            .playing
+            .as_ref()
+            .filter(|_| !self.prompt.no_art && !self.prompt.buttons.iter().any(|b| b.1 == Act::Cancel));
+        let (card_x, card_y, card_w, card_h, text_x, text_w) = if art.is_some() {
+            (96.0, 260.0, W - 192.0, 560.0, 820.0, 940.0)
+        } else {
+            (320.0, 260.0, W - 640.0, 560.0, 390.0, W - 780.0)
+        };
+        g.shadow(card_x, card_y + 14.0, card_w, card_h, 32.0, 40.0, rgba(0, 0, 0, 155));
+        glass::lglass_shell(g, card_x, card_y, card_w, card_h, 32.0, rgba(18, 17, 28, 220), 1.0, &acc, 0.22);
+        glass::lglass_rim(g, card_x, card_y, card_w, card_h, 32.0, 1.0, 0.25);
+
+        if let Some(c) = art {
+            g.shadow(144.0, 376.0, 620.0, 348.0, 22.0, 32.0, rgba(0, 0, 0, 150));
             match img.get(&c.image) {
-                Some(tex) => g.image(tex, 140.0, 340.0, 640.0, 360.0, 22.0, 0xff888888),
-                None => g.rrect(140.0, 340.0, 640.0, 360.0, 22.0, SURFACE),
+                Some(tex) => g.image(tex, 144.0, 366.0, 620.0, 348.0, 22.0, 0xff888888),
+                None => g.rrect(144.0, 366.0, 620.0, 348.0, 22.0, SURFACE),
             }
-            g.ring(140.0, 340.0, 640.0, 360.0, 22.0, 1.5, rgba(255, 255, 255, 45));
+            g.ring(144.0, 366.0, 620.0, 348.0, 22.0, 1.5, rgba(255, 255, 255, 45));
         }
-        t.draw(g, &self.prompt.title, 860.0, 400.0, 52, Weight::Bold, TEXT);
-        let mut ly = 480.0;
+        t.draw(g, &self.prompt.title, text_x, card_y + 72.0, 50, Weight::Bold, TEXT);
+        let mut ly = card_y + 150.0;
         for (text, strong) in &self.prompt.lines {
             let (weight, color) = if *strong { (Weight::Bold, TEXT) } else { (Weight::Regular, MUTED) };
-            for line in t.wrap(text, 28, weight, 900.0, 3) {
-                t.draw(g, &line, 860.0, ly, 28, weight, color);
-                ly += 40.0;
+            for line in t.wrap(text, 27, weight, text_w, 3) {
+                t.draw(g, &line, text_x, ly, 27, weight, color);
+                ly += 38.0;
             }
-            ly += 12.0;
+            ly += 10.0;
         }
-        let by = ly.max(520.0) + 40.0;
-        self.draw_update_bar(g, 860.0, by);
-        let mut x = 860.0;
+        let by = (ly + 32.0).max(card_y + card_h - 130.0).min(card_y + card_h - 104.0);
+        self.draw_update_bar(g, text_x, by);
+        let mut x = text_x;
         for (i, (label, _)) in self.prompt.buttons.iter().enumerate() {
             let w = t.measure(label, 27, Weight::Bold) + 64.0;
             self.hit(x, by, w, 66.0, Hit::Prompt(i));

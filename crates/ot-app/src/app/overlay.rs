@@ -313,18 +313,19 @@ impl App {
         }
         if let Some(f) = self.unf_box {
             let name = self.play_login();
-            let (bw, bh) = (900.0, 330.0);
+            let (bw, bh) = (920.0, 340.0);
             let (bx, by) = ((vr - bw) / 2.0, (H - bh) / 2.0);
-            g.rrect(bx, by, bw, bh, 24.0, rgba(24, 24, 27, 245));
-            g.ring(bx, by, bw, bh, 24.0, 1.0, rgba(255, 255, 255, 40));
-            t.draw_centered(g, &trf("Unfollow {0}?", &[&name]), bx + bw / 2.0, by + 36.0, 36, Weight::Bold, TEXT);
+            g.shadow(bx, by + 14.0, bw, bh, 28.0, 36.0, rgba(0, 0, 0, 165));
+            glass::lglass_shell(g, bx, by, bw, bh, 28.0, rgba(18, 17, 28, 232), 1.0, &acc, 0.25);
+            glass::lglass_rim(g, bx, by, bw, bh, 28.0, 1.0, 0.25);
+            t.draw_centered(g, &trf("Unfollow {0}?", &[&name]), bx + bw / 2.0, by + 38.0, 36, Weight::Bold, TEXT);
             for (i, line) in t.wrap(tr(UNFOLLOW_TEXT), 24, Weight::Regular, bw - 100.0, 3).iter().enumerate() {
-                t.draw_centered(g, line, bx + bw / 2.0, by + 100.0 + i as f32 * 34.0, 24, Weight::Regular, MUTED);
+                t.draw_centered(g, line, bx + bw / 2.0, by + 102.0 + i as f32 * 34.0, 24, Weight::Regular, MUTED);
             }
             for (i, label) in [tr("No, cancel"), tr("Yes, unfollow")].iter().enumerate() {
-                let w = 300.0;
+                let w = (t.measure(label, 24, Weight::Bold) + 64.0).max(300.0);
                 let x = bx + bw / 2.0 - w - 12.0 + i as f32 * (w + 24.0);
-                let y = by + bh - 90.0;
+                let y = by + bh - 92.0;
                 if i == f {
                     glass::lglass_accent(g, x, y, w, 60.0, 30.0, 1.0, &acc);
                     t.draw_centered(g, label, x + w / 2.0, y + 16.0, 24, Weight::Bold, acc.fg);

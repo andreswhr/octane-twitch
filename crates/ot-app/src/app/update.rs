@@ -281,7 +281,9 @@ impl App {
         let acc = self.accent.cur;
         self.orbs.draw(g, 0.95, &acc);
         let (px, py, pw, ph) = (150.0, 80.0, W - 300.0, H - 160.0);
+        g.shadow(px, py + 14.0, pw, ph, 36.0, 40.0, rgba(0, 0, 0, 155));
         glass::lglass_shell(g, px, py, pw, ph, 36.0, rgba(18, 17, 28, 215), 1.0, &acc, 0.2);
+        glass::lglass_rim(g, px, py, pw, ph, 36.0, 1.0, 0.25);
         let tx = px + 80.0;
         t.draw(g, &trf("What's new in {0}", &[VERSION]), tx, py + 60.0, 52, Weight::Bold, TEXT);
         let (text_w, bottom) = (1000.0, py + ph - 150.0);
@@ -329,6 +331,7 @@ impl App {
             let (qx, qy) = (cx - side / 2.0, py + 390.0);
             // (a quiet zone of four modules, as QR readers want)
             let q = 4.0 * m;
+            g.shadow(qx - q, qy - q + 12.0, side + 2.0 * q, side + 2.0 * q, 20.0, 32.0, rgba(0, 0, 0, 155));
             g.rrect(qx - q, qy - q, side + 2.0 * q, side + 2.0 * q, 20.0, 0xffffffff);
             for yy in 0..n {
                 for xx in 0..n {
