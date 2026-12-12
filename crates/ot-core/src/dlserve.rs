@@ -610,6 +610,7 @@ struct Request {
     body: Vec<u8>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum ReadErr {
     BadRequest,
     TooLarge,
@@ -617,10 +618,21 @@ enum ReadErr {
 }
 
 fn read_request(stream: &mut TcpStream) -> Result<Request, ReadErr> {
-    let mut reader = BufReader::new(stream);
+    read_request_from(&mut *stream)
+}
+
+fn read_request_from<R: Read>(r: R) -> Result<Request, ReadErr> {
+    let cap = MAX_HEADER_BYTES + MAX_BODY_BYTES + 1;
+    let mut reader = BufReader::with_capacity(cap, r.take(cap as u64));
     let mut first = String::new();
     let mut total = 0usize;
-    let n = reader.read_line(&mut first).map_err(|_| ReadErr::Io)?;
+    let n = reader.read_line(&mut first).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            ReadErr::BadRequest
+        } else {
+            ReadErr::Io
+        }
+    })?;
     if n == 0 {
         return Err(ReadErr::Io);
     }
@@ -637,7 +649,13 @@ fn read_request(stream: &mut TcpStream) -> Result<Request, ReadErr> {
     let mut headers = 0usize;
     loop {
         let mut line = String::new();
-        let n = reader.read_line(&mut line).map_err(|_| ReadErr::Io)?;
+        let n = reader.read_line(&mut line).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                ReadErr::BadRequest
+            } else {
+                ReadErr::Io
+            }
+        })?;
         if n == 0 {
             break;
         }
@@ -1242,5 +1260,22 @@ mod tests {
         assert!(html.contains("ch&amp;1"));
         assert!(html.contains("/tok/v/123/0.mp4"));
         assert!(html.contains("/tok/v/123/0.m3u8"));
+    }
+
+    #[test]
+    fn read_request_bounds_unterminated_line_and_large_body() {
+        let zeros = vec![0u8; 100_000];
+        let mut cursor = std::io::Cursor::new(zeros);
+        assert_eq!(read_request_from(&mut cursor).err(), Some(ReadErr::TooLarge));
+        assert!(cursor.position() <= (MAX_HEADER_BYTES + MAX_BODY_BYTES + 1) as u64);
+
+        let big_post = b"POST /t/ HTTP/1.1\r\nContent-Length: 3000\r\n\r\n";
+        assert_eq!(read_request_from(&big_post[..]).err(), Some(ReadErr::TooLarge));
+
+        let ok_post = b"POST /t/ HTTP/1.1\r\nContent-Length: 7\r\n\r\nurl=123";
+        let req = read_request_from(&ok_post[..]).unwrap();
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.path, "/t/");
+        assert_eq!(req.body, b"url=123");
     }
 }
