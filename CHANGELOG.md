@@ -13,6 +13,13 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 - Picture-in-Picture (webOS 5+): added an in-app mini-player button in the player overlay so you can keep watching a
   live stream, VOD, or clip in the bottom-right corner while browsing other channels, with Play/Pause media keys, a top
   bar PiP pill, and Magic Remote click/close support.
+- PiP on Back: new Settings › PiP on Back toggle (off by default) so pressing Back in a player shrinks it into the
+  mini-player while the on-screen Go Back button still leaves it.
+- Mini-player controls: added expand and close icon buttons to the top-right corner of the PiP frame and an on-screen
+  OK/Back hint when the top bar PiP pill is focused.
+- Download to your phone (LAN): scan a QR code from Settings › Download from Phone or a VOD/clip's Options to download
+  VODs (`.m3u8` playlist or single relayed file) and clips on a phone on the same local network; the server closes as
+  soon as you leave the QR screen or after 10 minutes idle.
 - Visual polish: fixed top bar tab capsule overlap with long usernames or translations, and updated prompts, the
   Unfollow dialog, QR pages, and What's new with frosted glass cards and shadows.
 

@@ -28,7 +28,9 @@ app folder (`crates/ot-core/src/prefs.rs`). Unknown or missing keys fall back to
 | Ads Skipped Notice | On, Off | On | A short notice each time a commercial break is skipped. |
 | Start Dim | On, Off | On | On: a player opens with its info over a dimmed picture for a moment once the picture plays. Off: it opens on a clear picture and the first key shows its info. |
 | Keep Preview on Channel Page | On, Off | Off | A channel's page plays its live stream (or its newest video) in the preview box. On: the box stays in view beside the header while you browse the channel's videos. Off: the header covers it and only its sound goes on, as in Twitch's TV app. |
+| PiP on Back | On, Off | Off | On webOS 5+, pressing Back in a live stream, VOD, or clip shrinks it into the in-app mini-player instead of leaving it; the on-screen Go Back button still leaves it. Always Off on webOS 4 (no video plane). |
 | Live Chat | page | see below | Opens the chat settings page, with an example chat behind it. |
+| Download from Phone | action | — | Opens a QR code for a temporary local-network web page (only active while the QR screen is open, up to 10 minutes idle) where you can paste a Twitch video or clip link on your phone to download it. |
 | Live Now Row | On, Off | On | The row of live favorites in Favorites. |
 | All Favorites Row | On, Off | On | The row with every favorite, live or not. |
 | Favorites Previews | On, Off | Off | On: in Favorites' Latest Broadcasts, a past broadcast plays in its tile, with sound, once focus rests on it; OK takes it full screen as it is. Off: pictures only. |

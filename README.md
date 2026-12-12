@@ -26,6 +26,7 @@ low memory use (about 50 MB while browsing).
 ## Features
 
 - **Live streams, VODs, and clips**: ad-free live playback via a local HLS proxy (with optional "Ad break skipped" notice), VOD playback with seek bar, resume position, muted-segment indicators and a "Skip Muted Part" shortcut, clips with "Watch Full Video", and an in-app Picture-in-Picture mini-player (webOS 5+) so you can browse channels without stopping playback.
+- **Download to your phone (LAN)**: scan a QR code from Settings › Download from Phone or a VOD/clip's Options to download VODs (as an `.m3u8` playlist straight from Twitch or a single file relayed through the TV) and clips on a phone on your local network; the temporary server only runs while the QR page is open.
 - **Live rewind**: press Left on a live stream to go back into the broadcast's recording, with its own seek bar and chat replay; moving to the end returns to live. Broadcasts that are still live can also be opened from their channel page at any point.
 - **Chat**: live chat and synchronized VOD chat replay, Twitch/7TV/BTTV/FFZ static and animated emotes, badges, Twemoji, and sending chat messages via the TV system keyboard.
 - **Live Chat settings**: side-by-side or overlay layout, position and height, bottom styles (Ticker, Band, One at a time), interactive move and resize, background styles, timestamps, avatars, message fade, and per-kind emote filtering.
