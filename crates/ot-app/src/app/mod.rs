@@ -64,6 +64,16 @@ const TEXT: Color = rgba(244, 244, 248, 255);
 const MUTED: Color = rgba(180, 180, 194, 255);
 const LIVE: Color = rgba(235, 38, 48, 255);
 
+/// In-app Picture-in-Picture mini-player rect (480x270 bottom-right with 56 px margin).
+pub(super) const PIP_RECT: (f32, f32, f32, f32) = (1384.0, 754.0, 480.0, 270.0);
+
+/// Active in-app PiP session state (`self.chat_on` stays untouched so returning reopens chat if enabled).
+#[derive(Clone, Copy, Debug)]
+struct PipState {
+    #[allow(dead_code)]
+    from: Screen,
+}
+
 /// The top menu (bolli menu.ts): Favorites after Home, and History before it with Watch History on its own page.
 const MENU_ALL: [&str; 6] = ["Home", "History", "Favorites", "Following", "Browse", "Search"];
 /// A favorite's round card (bolli tiles.ts FAVORITE_CHANNEL, 148 px at 1280).
@@ -297,6 +307,9 @@ enum Hit {
     Hold(usize),
     /// Home's circular refresh button beside the brand pill.
     Refresh,
+    /// In-app PiP mini-player frame and its top-right close button.
+    Pip,
+    PipClose,
     Back,
 }
 
@@ -319,6 +332,8 @@ enum OvBtn {
     Chat,
     /// Writing in the live chat.
     Say,
+    /// In-app Picture-in-Picture mini-player (webOS 5+ exported window only).
+    Pip,
 }
 
 /// Where focus is on a player (bolli player.ts LINKS): Go Back, a video's track, the avatar, or a button.
@@ -498,6 +513,7 @@ pub struct App {
     // Player
     back_to: Screen,
     playing: Option<Card>,
+    pip: Option<PipState>,
     overlay_until: Instant,
     toast: Option<Toast>,
     lift: f32,
@@ -696,6 +712,7 @@ impl App {
             searching: false,
             back_to: Screen::Home,
             playing: None,
+            pip: None,
             overlay_until: Instant::now(),
             toast: None,
             lift: 1.0,
@@ -1105,6 +1122,7 @@ impl App {
                 self.start_overlay();
             }
             Act::SignIn => {
+                self.close_pip(player, None);
                 player.stop();
                 self.playing = None;
                 self.gating = Gating::Open;
@@ -1222,6 +1240,24 @@ impl App {
         }
     }
 
+    /// True when the in-app PiP mini-player should be punched and drawn on the current screen.
+    pub(super) fn pip_visible(&self) -> bool {
+        self.pip.is_some()
+            && matches!(
+                self.screen,
+                Screen::Home
+                    | Screen::Following
+                    | Screen::Favorites
+                    | Screen::History
+                    | Screen::Browse
+                    | Screen::Search
+                    | Screen::Category
+                    | Screen::Channel
+                    | Screen::Settings
+                    | Screen::Profile
+            )
+    }
+
     pub fn draw(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, player: &Player) {
         self.hits.borrow_mut().clear();
         self.ov_drawn.set(false);
@@ -1252,6 +1288,9 @@ impl App {
             Screen::Profile => self.draw_profile(g, t),
         }
         self.draw_hold(g, t);
+        if self.pip_visible() {
+            self.draw_pip(g, t, player);
+        }
         if let Some(to) = &self.toast {
             if Instant::now() < to.until {
                 let right = if self.chat.is_some() && self.screen == Screen::Player { self.video_rect().x + self.video_rect().w } else { W };

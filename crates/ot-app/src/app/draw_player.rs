@@ -382,4 +382,44 @@ impl App {
             x += w + 24.0;
         }
     }
+
+    /// In-app Picture-in-Picture mini-player (480x270 bottom-right): punched hole over the video plane,
+    /// glass rim, channel label, paused badge, and top-right close button for the pointer.
+    pub(super) fn draw_pip(&mut self, g: &mut Gfx, t: &mut Text, player: &Player) {
+        let acc = self.accent.cur;
+        let (x, y, w, h) = PIP_RECT;
+        g.shadow(x, y + 10.0, w, h, 20.0, 28.0, rgba(0, 0, 0, 160));
+        g.punch(x, y, w, h);
+        glass::lglass_rim(g, x, y, w, h, 20.0, 1.0, 0.25);
+        g.ring(x, y, w, h, 20.0, 1.5, alpha(acc.acc2, 0.65));
+        self.hit(x, y, w, h, Hit::Pip);
+
+        // Channel name strip inside bottom-left of the frame.
+        let raw_name = self
+            .pl_channel
+            .as_ref()
+            .map(|c| c.display_name.clone())
+            .unwrap_or_else(|| self.play_login());
+        if !raw_name.is_empty() {
+            let name = t.fit(&raw_name, 20, Weight::Bold, w - 80.0);
+            let nw = t.measure(&name, 20, Weight::Bold) + 28.0;
+            g.rrect(x + 12.0, y + h - 42.0, nw, 32.0, 16.0, rgba(14, 13, 22, 200));
+            t.draw(g, &name, x + 26.0, y + h - 38.0, 20, Weight::Bold, TEXT);
+        }
+
+        // Paused icon centered over the mini-player.
+        if player.paused {
+            let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+            g.rrect(cx - 34.0, cy - 34.0, 68.0, 68.0, 34.0, rgba(14, 13, 22, 185));
+            g.rect(cx - 12.0, cy - 16.0, 8.0, 32.0, TEXT);
+            g.rect(cx + 4.0, cy - 16.0, 8.0, 32.0, TEXT);
+        }
+
+        // Top-right 36x36 close button (`×`) for Magic Remote pointer.
+        let (cx, cy) = (x + w - 44.0, y + 8.0);
+        g.rrect(cx, cy, 36.0, 36.0, 18.0, rgba(14, 13, 22, 205));
+        g.ring(cx, cy, 36.0, 36.0, 18.0, 1.0, rgba(255, 255, 255, 70));
+        t.draw_centered(g, "×", cx + 18.0, cy + 2.0, 26, Weight::Bold, TEXT);
+        self.hit(cx, cy, 36.0, 36.0, Hit::PipClose);
+    }
 }

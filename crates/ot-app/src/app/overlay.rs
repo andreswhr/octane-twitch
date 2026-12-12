@@ -18,6 +18,9 @@ impl App {
             if follow {
                 v.push(OvBtn::Follow);
             }
+            if crate::plane::available() {
+                v.push(OvBtn::Pip);
+            }
             return v;
         }
         if follow {
@@ -39,6 +42,9 @@ impl App {
                 v.push(OvBtn::Chat);
             }
             _ => {}
+        }
+        if crate::plane::available() {
+            v.push(OvBtn::Pip);
         }
         v
     }
@@ -88,6 +94,7 @@ impl App {
                     None => {}
                 }
             }
+            OvBtn::Pip => self.enter_pip(),
         }
     }
 
@@ -198,6 +205,7 @@ impl App {
                 OvBtn::Follow => if followed { BtnLook::Icon(Icon::HeartFilled, tr("Unfollow")) } else { BtnLook::Icon(Icon::Heart, tr("Follow")) },
                 OvBtn::Chat => if chat_open { BtnLook::Icon(Icon::ChatOff, tr("Hide Chat")) } else { BtnLook::Icon(Icon::Chat, tr("Show Chat")) },
                 OvBtn::Say => BtnLook::Icon(Icon::Pencil, tr("Chat")),
+                OvBtn::Pip => BtnLook::Icon(Icon::Pip, tr("Picture-in-Picture")),
                 OvBtn::Quality => unreachable!(),
             },
             ButtonStyle::Text => match b {
@@ -206,6 +214,7 @@ impl App {
                 OvBtn::Follow => BtnLook::Text(if followed { tr("Unfollow") } else { tr("Follow") }.to_string()),
                 OvBtn::Chat => BtnLook::Text(if chat_open { tr("Hide Chat") } else { tr("Show Chat") }.to_string()),
                 OvBtn::Say => BtnLook::Text(tr("Chat").to_string()),
+                OvBtn::Pip => BtnLook::Text(tr("PiP").to_string()),
                 OvBtn::Quality => unreachable!(),
             },
         }

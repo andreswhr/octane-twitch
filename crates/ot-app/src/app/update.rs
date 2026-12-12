@@ -230,6 +230,7 @@ impl App {
     /// The confirm box's Update: everything is saved as it changes, so the app may close at any moment from here.
     pub(super) fn install_update(&mut self, player: &mut Player) {
         let Some(rel) = self.upd.latest.clone() else { return };
+        self.close_pip(player, None);
         player.stop();
         let _ = self.prefs.save(&self.data_dir);
         let p = serde_json::json!({ "id": APP_ID, "ipkUrl": rel.ipk_url, "ipkHash": rel.sha256, "subscribe": true }).to_string();

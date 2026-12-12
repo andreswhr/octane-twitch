@@ -31,22 +31,54 @@ impl App {
         if self.hold_key(k, player, catalog) {
             return;
         }
+        // Global media keys while in-app PiP is active outside Screen::Player.
+        if self.pip.is_some() && self.screen != Screen::Player {
+            match k {
+                Key::Play => {
+                    if player.paused {
+                        player.resume();
+                    }
+                    self.leave_pip_to_player();
+                    return;
+                }
+                Key::Pause => {
+                    if !player.paused {
+                        player.pause();
+                    }
+                    return;
+                }
+                Key::PlayPause => {
+                    if player.paused {
+                        player.resume();
+                    } else {
+                        player.pause();
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         if !self.in_menu && self.failed_key(k, catalog) {
             return;
         }
         if self.in_menu && matches!(self.screen, Screen::Home | Screen::Favorites | Screen::History | Screen::Following | Screen::Browse | Screen::Search | Screen::Profile | Screen::Settings) {
+            let menu_len = self.menu_items().len();
+            let max_menu = if self.pip.is_some() { menu_len + 1 } else { menu_len };
             match k {
                 Key::Left if self.screen == Screen::Home && self.menu == 0 && !self.menu_refresh => self.menu_refresh = true,
                 Key::Left if self.menu_refresh => {}
                 Key::Left => self.menu = self.menu.saturating_sub(1),
                 Key::Right if self.menu_refresh => self.menu_refresh = false,
-                Key::Right => self.menu = (self.menu + 1).min(self.menu_items().len()),
+                Key::Right => self.menu = (self.menu + 1).min(max_menu),
                 Key::Ok if self.menu_refresh => self.refresh_home(catalog),
+                Key::Ok if self.pip.is_some() && self.menu == menu_len + 1 => self.leave_pip_to_player(),
                 Key::Ok => self.go(self.menu, catalog),
                 Key::Down => {
                     self.in_menu = false;
                     self.menu_refresh = false;
                 }
+                Key::Back if self.pip.is_some() && self.menu == menu_len + 1 => self.close_pip(player, None),
+                Key::Back if self.screen == Screen::Home && self.pip.is_some() => self.close_pip(player, None),
                 Key::Back if self.screen != Screen::Home => self.go(0, catalog),
                 Key::Back => self.quit = true,
                 _ => {}
@@ -176,6 +208,7 @@ impl App {
                             if self.take_preview(player, catalog) {
                                 // (the box's playback goes on full screen)
                             } else if let Some(s) = self.channel.as_ref().and_then(|c| c.live.clone()) {
+                                self.close_pip(player, None);
                                 let card = catalog::stream_card(&s);
                                 self.back_to = Screen::Channel;
                                 self.preview = None;

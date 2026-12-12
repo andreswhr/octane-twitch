@@ -51,11 +51,25 @@ impl App {
             self.icons.draw(g, Icon::Refresh, rx + 16.0, ry + 16.0, 32.0, fg);
         }
 
-        // 2. Measure right-side Clock and Account pills first so the tab capsule centers in the free space.
+        // 2. Measure right-side PiP (when active), Clock, and Account pills first so the tab capsule centers in the free space.
+        let pip_pill: Option<(String, f32, f32, f32)> = if self.pip.is_some() {
+            let raw_pip = self
+                .pl_channel
+                .as_ref()
+                .map(|c| c.display_name.clone())
+                .unwrap_or_else(|| self.play_login());
+            let pip_label = t.fit(&raw_pip, 22, Weight::Bold, 120.0);
+            let pip_w = 24.0 + 26.0 + 8.0 + t.measure(&pip_label, 22, Weight::Bold) + 20.0;
+            let pip_h = 64.0;
+            Some((pip_label, W - 56.0 - pip_w, bar_cy - pip_h / 2.0, pip_w))
+        } else {
+            None
+        };
         let clock = local_clock();
         let clock_w = t.measure(&clock, 28, Weight::Bold) + 46.0;
         let clock_h = 64.0;
-        let (clk_x, clk_y) = (W - 56.0 - clock_w, bar_cy - clock_h / 2.0);
+        let clock_right = pip_pill.as_ref().map(|(_, px, _, _)| px - 16.0).unwrap_or(W - 56.0);
+        let (clk_x, clk_y) = (clock_right - clock_w, bar_cy - clock_h / 2.0);
 
         let raw_label = self.account.clone().unwrap_or_else(|| tr("Sign In").into());
         let label = t.fit(&raw_label, 25, Weight::Bold, 260.0);
@@ -236,5 +250,20 @@ impl App {
         let fg = if acc_focused { acc.fg } else { TEXT };
         glass::draw_user_icon(g, ax + 30.0, bar_cy, 24.0, fg);
         t.draw(g, &label, ax + 50.0, bar_cy - 15.0, 25, Weight::Bold, fg);
+
+        // 6. Far-right (when PiP is active): Liquid Glass PiP pill (menu index `menu.len() + 1`, OK restores, Back closes).
+        if let Some((pip_label, px, py, pw)) = pip_pill {
+            let pip_idx = menu.len() + 1;
+            let pip_focused = self.in_menu && !self.menu_refresh && self.menu == pip_idx;
+            self.hit(px, py, pw, 64.0, Hit::Menu(pip_idx));
+            if pip_focused {
+                glass::lglass_accent(g, px, py, pw, 64.0, 32.0, 1.0, &acc);
+            } else {
+                glass::lglass_liquid(g, btex, px, py, pw, 64.0, 32.0, 0.92, 0.08, 4, self.time_s, &acc);
+            }
+            let pfg = if pip_focused { acc.fg } else { TEXT };
+            self.icons.draw(g, Icon::Pip, px + 18.0, bar_cy - 13.0, 26.0, pfg);
+            t.draw(g, &pip_label, px + 52.0, bar_cy - 13.0, 22, Weight::Bold, pfg);
+        }
     }
 }

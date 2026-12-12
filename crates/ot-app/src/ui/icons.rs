@@ -21,7 +21,6 @@ pub enum Icon {
     Play = 13,
     FullVideo = 14,
     Pencil = 15,
-    #[allow(dead_code)]
     Pip = 16,
 }
 

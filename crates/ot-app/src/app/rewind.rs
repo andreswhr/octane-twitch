@@ -72,7 +72,7 @@ impl App {
         if let Some((login, u)) = self.rw.answer.take() {
             self.on_live_info(login, u, player, catalog);
         }
-        let live = self.screen == Screen::Player && self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
+        let live = (self.screen == Screen::Player || self.pip.is_some()) && self.playing.as_ref().is_some_and(|c| c.kind == Kind::Stream);
         if live && !self.rw.asking && !self.rw.login.is_empty() && self.rw.asked.is_none_or(|t| t.elapsed() >= LIVE_INFO_EVERY) {
             self.ask_live_info(catalog);
         }

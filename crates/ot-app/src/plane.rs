@@ -23,6 +23,11 @@ pub fn init(id: &str, set: SetFn) {
     }
 }
 
+/// True on webOS 5+ where an exported video window is available for repositioning.
+pub fn available() -> bool {
+    PLANE.get().is_some()
+}
+
 /// The picture at (x, y, w, h) of the 1920x1080 screen.
 pub fn set(x: i32, y: i32, w: i32, h: i32) {
     let Some(p) = PLANE.get() else { return };
