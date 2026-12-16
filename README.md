@@ -85,8 +85,8 @@ It was tested on a rooted TV with the Homebrew Channel. Developer Mode should wo
 ### How do I update?
 On a TV with the Homebrew Channel, open **Settings › Updates**: it finds the newest release and, after asking,
 installs it (the app closes while it installs; open it again). Otherwise, download the new `.ipk` from
-[Releases](../../releases) and install it over the old one. If you add this repository as a source in the Homebrew
-Channel, you can also update from there.
+[Releases](../../releases) and install it over the old one. If you add it as a source in the Homebrew
+Channel (see [Install](#install)), you can also update from there.
 
 ## I want to see what it looks like!
 
@@ -109,7 +109,10 @@ Any testing on earlier builds is highly appreciated.
 
 Download the `.ipk` package from Releases and install it with one of the following methods:
 
-- **webOS Homebrew Channel** (or webOS Dev Manager): install the `.ipk` directly on a rooted or Developer Mode TV. Or add the repository as a source.
+- **webOS Homebrew Channel** (or webOS Dev Manager): install the `.ipk` directly on a rooted or Developer Mode TV. Or, in the Homebrew Channel, open **Settings › Add repository** and enter the URL below; the app then shows up in the list.
+  ```
+  https://raw.githubusercontent.com/andreswhr/octane-twitch/main/homebrew-repository.json
+  ```
 - **LG Developer Mode CLI** (`ares-install`):
   ```sh
   ares-install io.github.andreswhr.octane.twitch_<version>_arm.ipk
