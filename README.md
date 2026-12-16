@@ -31,11 +31,14 @@ low memory use (about 50 MB while browsing).
 - **Chat**: live chat and synchronized VOD chat replay, Twitch/7TV/BTTV/FFZ static and animated emotes, badges, Twemoji, and sending chat messages via the TV system keyboard.
 - **Live Chat settings**: side-by-side or overlay layout, position and height, bottom styles (Ticker, Band, One at a time), interactive move and resize, background styles, timestamps, avatars, message fade, and per-kind emote filtering.
 - **Quality**: stream and VOD quality selector (Auto and individual variants) with remembered preference, Twitch's 1440p when signed in, and Auto stepping down a quality when the picture keeps stalling.
+- **Playback recovery**: a live stream restarts by itself if the TV's player stalls, hits an error or drops the video, and a dropped lookup is retried once before the error with Reload.
 - **Account**: device-code and QR sign-in (`twitch.tv/activate`), Following view (live and offline channels), Follow/Unfollow on channel pages and player, watch-time reporting, channel points balance, and optional bonus claiming (off by default).
 - **Local Favorites and Watch History**: local Favorites tab (Continue Watching, Live Now, All Favorites, Latest Broadcasts) and an optional dedicated Watch History tab. Hold OK on any channel tile to add or remove a favorite, reorder favorites, or remove an entry from history. Optional Favorites Previews play a past broadcast in its tile.
 - **Content warnings**: mature content gate (configurable in Settings) and unavailable or restricted playback notices.
 - **Browse and Search**: Home, category Browse grid, channel pages (profile info, a live or latest-video preview, past broadcasts, clips), and Search with on-screen keyboard, recent searches, live suggestions, and channel/video/category results. What a tile opens is fetched ahead while focus rests on it, so it opens at once.
-- **Settings and input**: configurable start page, accent color, UI language (English, Spanish, and beta Russian and French), global button style (Icons or Text), notices, chat, and history options; supports D-pad remotes and LG Magic Remote pointer and scroll wheel. The TV's screensaver stays away while a video plays.
+- **Settings**: start page, accent color, UI language (English, Spanish, and beta Russian and French; follows the TV by default), button style (Icons or Text), notices, chat and history options. Every row is described in [docs/SETTINGS.md](docs/SETTINGS.md).
+- **Remote control**: D-pad remotes, the Magic Remote's pointer and scroll wheel (the cursor hides over the player after a few seconds), and the media keys (Play, Pause, Fast forward, Rewind). The TV's screensaver stays away while a video plays.
+- **Updates**: the app looks for a new release once a day; **Settings › Updates** installs it on a TV with the Homebrew Channel, and a What's new page shows the changes after updating.
 
 ## FAQ
 
@@ -83,10 +86,15 @@ token is kept only on your TV.
 It was tested on a rooted TV with the Homebrew Channel. Developer Mode should work too, but it hasn't been verified.
 
 ### How do I update?
-On a TV with the Homebrew Channel, open **Settings › Updates**: it finds the newest release and, after asking,
-installs it (the app closes while it installs; open it again). Otherwise, download the new `.ipk` from
-[Releases](../../releases) and install it over the old one. If you add it as a source in the Homebrew
-Channel (see [Install](#install)), you can also update from there.
+On a TV with the Homebrew Channel, open **Settings › Updates** in the app: it finds the newest release and, after
+asking, installs it (the app closes while it installs; open it again). If you added the
+[repository](#homebrew-channel-recommended) to the Homebrew Channel, you can update from there too. Otherwise,
+download the new `.ipk` from [Releases](../../releases) and install it over the old one.
+
+### Something doesn't work. What should I send?
+[Open an issue](../../issues/new/choose) with your TV model, webOS version and app version. Each release also has a
+`-debug.ipk` with the same app ID, which keeps a log you can read for a report: see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## I want to see what it looks like!
 
@@ -99,21 +107,29 @@ Channel (see [Install](#install)), you can also update from there.
 | ![Live Chat settings with an example chat](docs/screenshots/chat-settings.jpg) | ![Settings](docs/screenshots/settings.jpg) |
 | **Live Chat settings** | **Settings** |
 
-## Compatibility
-
-Tested only on **webOS 10.3** (LG C5).
-
-Any testing on earlier builds is highly appreciated.
-
 ## Install
 
-Download the `.ipk` package from Releases and install it with one of the following methods:
+It was only tested on **webOS 10.3** (LG C5); see [docs/WEBOS-COMPAT.md](docs/WEBOS-COMPAT.md) for other versions.
+Reports from other TVs are very welcome.
 
-- **webOS Homebrew Channel** (or webOS Dev Manager): install the `.ipk` directly on a rooted or Developer Mode TV. Or, in the Homebrew Channel, open **Settings › Add repository** and enter the URL below; the app then shows up in the list.
-  ```
-  https://raw.githubusercontent.com/andreswhr/octane-twitch/main/homebrew-repository.json
-  ```
-- **LG Developer Mode CLI** (`ares-install`):
+### Homebrew Channel (recommended)
+
+For rooted TVs. Add this repository once and install the app like any other:
+
+1. Open the Homebrew Channel and go to **Settings** (the gear) **› Add repository**.
+2. Enter:
+   ```
+   https://raw.githubusercontent.com/andreswhr/octane-twitch/main/homebrew-repository.json
+   ```
+3. Go back to the app list, open **Octane for Twitch** and install it. If it isn't listed yet, press the reload
+   button next to the gear.
+
+### The .ipk by hand
+
+Download the `.ipk` from [Releases](../../releases/latest) (the one without `-debug`) and install it with either:
+
+- [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), on a rooted or Developer Mode TV.
+- LG's Developer Mode CLI:
   ```sh
   ares-install io.github.andreswhr.octane.twitch_<version>_arm.ipk
   ```
