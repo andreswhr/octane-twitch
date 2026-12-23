@@ -245,6 +245,8 @@ pub struct LiveSession {
     pub last_error: Option<String>,
     /// Test hook: main segments between these instants count as a stitched break.
     pub fake_break: Option<(Instant, Instant)>,
+    /// Test hook: the made-up break is on every way.
+    pub fake_all: bool,
 }
 
 impl LiveSession {
@@ -252,7 +254,7 @@ impl LiveSession {
         let mut main = Upstream::new(Way { player_type: tw.cfg.main_player_type.clone(), platform: tw.cfg.platform.clone() }, max_height);
         main.high = true;
         let backups = tw.cfg.backup.iter().map(|w| Upstream::new(w.clone(), max_height)).collect();
-        LiveSession { login: login.to_lowercase(), main, backups, timeline: Timeline::new(8), backup_at: 0, backup_ad_rotations: 0, last_error: None, fake_break: None }
+        LiveSession { login: login.to_lowercase(), main, backups, timeline: Timeline::new(8), backup_at: 0, backup_ad_rotations: 0, last_error: None, fake_break: None, fake_all: false }
     }
 
     fn rotate_backup(&mut self) {
@@ -307,12 +309,11 @@ impl LiveSession {
             }
         };
         let live_title = tw.cfg.live_title.clone();
-        if let Some((from, to)) = self.fake_break {
-            let now = Instant::now();
-            if now >= from && now < to {
-                for s in &mut main_new {
-                    s.title = "FAKE-AD".into(); // test hook: a simulated mid-roll
-                }
+        let now = Instant::now();
+        let faked = self.fake_break.is_some_and(|(from, to)| now >= from && now < to);
+        if faked {
+            for s in &mut main_new {
+                s.title = "FAKE-AD".into(); // test hook: a simulated mid-roll
             }
         }
         let breaking = self.main_breaking(&main_new, &live_title);
@@ -320,7 +321,10 @@ impl LiveSession {
         if let (Some(i), Some(r)) = (bi, backup_r) {
             // The backup is polled every refresh so it is warm (its edge known) when a break starts.
             match r {
-                Ok(b) => {
+                Ok(mut b) => {
+                    if faked && self.fake_all {
+                        b.iter_mut().for_each(|s| s.title = "FAKE-AD".into());
+                    }
                     let had_ad = b.iter().any(|s| s.is_ad(&live_title));
                     let had_clean = b.iter().any(|s| !s.is_ad(&live_title));
                     self.on_backup_result(breaking, had_ad, had_clean);
@@ -350,7 +354,9 @@ impl LiveSession {
 
     /// The break the viewer waits out (None: there is a picture).
     pub fn waiting(&self) -> Option<Wait> {
-        self.timeline.waiting().then_some(Wait { ends_at: self.main.break_ends })
+        let now = Instant::now();
+        let fake = self.fake_break.filter(|(from, to)| self.fake_all && now >= *from && now < *to).map(|(_, to)| to);
+        self.timeline.waiting().then(|| Wait { ends_at: fake.or(self.main.break_ends) })
     }
 
     pub fn backup_quality(&self) -> &str {

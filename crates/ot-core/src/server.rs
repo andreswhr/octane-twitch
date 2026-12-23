@@ -38,6 +38,7 @@ pub struct State {
     /// Bumped on every switch: the player must load the stream again.
     pub generation: u64,
     pub fake_break: Option<(Duration, Duration)>,
+    pub fake_all: bool,
     /// Test hooks (issue 1): main's playlist stuck (from, len) and one failed fetch (at), after each session starts;
     /// repeats appended as 0.1.0 did.
     pub fake_stuck: Option<(Duration, Duration)>,
@@ -110,6 +111,7 @@ impl Proxy {
             want: None,
             generation: 0,
             fake_break: None,
+            fake_all: false,
             fake_stuck: None,
             fake_error: None,
             allow_repeats: false,
@@ -277,14 +279,15 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
         let init = {
             let mut g = st.lock().unwrap();
             tw.auth = g.auth.clone();
-            g.want.take().map(|login| (login, g.epoch, g.max_height, g.fake_break, g.fake_stuck, g.fake_error, g.allow_repeats))
+            g.want.take().map(|login| (login, g.epoch, g.max_height, g.fake_break, g.fake_all, g.fake_stuck, g.fake_error, g.allow_repeats))
         };
-        if let Some((login, want_epoch, max_height, fake_break, fake_stuck, fake_error, allow_repeats)) = init {
+        if let Some((login, want_epoch, max_height, fake_break, fake_all, fake_stuck, fake_error, allow_repeats)) = init {
             let mut s = LiveSession::new(&tw, &login, max_height);
             if let Some((from, len)) = fake_break {
                 let t = Instant::now() + from;
                 s.fake_break = Some((t, t + len));
             }
+            s.fake_all = fake_all;
             let now = Instant::now();
             s.main.fake_stuck = fake_stuck.map(|(from, len)| (now + from, now + from + len));
             s.main.fake_error = fake_error.map(|at| now + at);
@@ -522,6 +525,11 @@ impl Proxy {
     /// Test hook: a simulated break `from` after each session starts, lasting `len`.
     pub fn set_fake_break(&self, from: Duration, len: Duration) {
         self.state.lock().unwrap().fake_break = Some((from, len));
+    }
+
+    /// Test hook: the made-up break is on every way, the backups too.
+    pub fn set_fake_all(&self, on: bool) {
+        self.state.lock().unwrap().fake_all = on;
     }
 
     /// Test hooks (issue 1): see State.

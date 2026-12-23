@@ -182,6 +182,8 @@ fn run() -> anyhow::Result<()> {
         if let Some(b) = params["fake_break"].as_array() {
             player.proxy.set_fake_break(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
         }
+        // {"fake_all":true}: that break is on every way, the backups too (the card shows).
+        player.proxy.set_fake_all(params["fake_all"].as_bool() == Some(true));
         // Issue 1 hooks: {"fake_stuck":[from_s,len_s]} Twitch's playlist stops moving for a while; {"fake_error":at_s}
         // one fetch fails; {"allow_repeats":true} the timeline appends repeats as 0.1.0 did.
         if let Some(b) = params["fake_stuck"].as_array() {

@@ -2,7 +2,7 @@
 //!
 //!   otctl top [n]                       live channels by viewers
 //!   otctl probe <login>                 variants, segment format, ad markers of the guest stream
-//!   otctl proxy <login> [--port 8089] [--height 1080] [--fake-break <start_s>:<len_s>]
+//!   otctl proxy <login> [--port 8089] [--height 1080] [--fake-break <start_s>:<len_s> [--fake-all]]
 //!                                       ad-free playlist on http://127.0.0.1:<port>/master.m3u8
 //!                                       (+ /live.m3u8, /status)
 //!
@@ -203,7 +203,7 @@ fn main() -> Result<()> {
                 };
                 (parse_secs(s, 30.0), parse_secs(l, 20.0))
             });
-            proxy(tw, &login, port, height, fake)?;
+            proxy(tw, &login, port, height, fake, args.iter().any(|a| a == "--fake-all"))?;
         }
         Some("dlserve") => {
             let port: u16 = arg_after(&args, "--port").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -247,7 +247,7 @@ fn main() -> Result<()> {
                 }
             }
         }
-        _ => bail!("usage: otctl top [n] | login | following | followed | follow <login> | unfollow <login> | favorites <login1,login2,...> | history <dir> | videos <login> [archive|highlight|upload] | clips <login> [day|week|month|all] | vod <id> | clip <slug> | vodchat <id> [sec] | points <login> | claim <login> | chat <login> [secs] | browse [game] | search <term> | probe <login> | proxy <login> [--port N] [--height H] [--fake-break S:L]"),
+        _ => bail!("usage: otctl top [n] | login | following | followed | follow <login> | unfollow <login> | favorites <login1,login2,...> | history <dir> | videos <login> [archive|highlight|upload] | clips <login> [day|week|month|all] | vod <id> | clip <slug> | vodchat <id> [sec] | points <login> | claim <login> | chat <login> [secs] | browse [game] | search <term> | probe <login> | proxy <login> [--port N] [--height H] [--fake-break S:L [--fake-all]]"),
     }
     Ok(())
 }
@@ -377,11 +377,12 @@ fn probe(tw: &Twitch, login: &str) -> Result<()> {
     Ok(())
 }
 
-fn proxy(tw: Twitch, login: &str, port: u16, height: u32, fake: Option<(Duration, Duration)>) -> Result<()> {
+fn proxy(tw: Twitch, login: &str, port: u16, height: u32, fake: Option<(Duration, Duration)>, fake_all: bool) -> Result<()> {
     let p = ot_core::server::Proxy::start(tw, port, height, std::sync::Arc::new(|m: &str| log(m)))?;
     if let Some((f, l)) = fake {
         p.set_fake_break(f, l);
     }
+    p.set_fake_all(fake_all);
     p.switch(login);
     log(&format!("serving {} for {login}", p.master_url()));
     loop {
