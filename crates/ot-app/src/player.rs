@@ -345,7 +345,7 @@ impl Player {
 
     /// True once per new ad break (bolli's "commercial break skipped" notice).
     pub fn new_break(&mut self) -> bool {
-        let b = self.proxy.breaks();
+        let b = self.proxy.skipped();
         if b > self.seen_breaks {
             self.seen_breaks = b;
             return true;

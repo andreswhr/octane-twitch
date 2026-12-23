@@ -2,7 +2,7 @@
 //! http://127.0.0.1:<port>/ (master.m3u8, live.m3u8, status). The TV's media pipeline reads it; the
 //! segments themselves come straight from Twitch's CDN. `Proxy::switch` changes channel in place.
 
-use crate::live::LiveSession;
+use crate::live::{LiveSession, Wait};
 use crate::twitch::Twitch;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -48,7 +48,10 @@ pub struct State {
     pub in_break: bool,
     /// The channel is not live (usher: "Can not find channel", or no token): the app moves on.
     pub offline: bool,
-    pub breaks: u64,
+    /// The break the viewer waits out: every way has it (kept here as `in_break` is).
+    pub waiting: Option<Wait>,
+    /// Breaks left behind with a clean picture in this session.
+    pub skipped: u64,
     /// Bumped by stop/switch: a session lent to the refresher before it is not published again.
     epoch: u64,
     /// The tallest quality the next session picks (bolli quality.ts: Auto is the best up to 1080p).
@@ -68,6 +71,21 @@ pub struct State {
     pub vod_recording: bool,
     debug_log: Option<DebugFn>,
     debug_status: Option<DebugFn>,
+}
+
+impl State {
+    /// The next session starts without the last one's break.
+    fn no_break(&mut self) {
+        self.in_break = false;
+        self.waiting = None;
+        self.skipped = 0;
+    }
+
+    fn set_break(&mut self, s: &LiveSession) {
+        self.in_break = s.timeline.in_break();
+        self.waiting = s.waiting();
+        self.skipped = s.timeline.stats.skipped;
+    }
 }
 
 #[derive(Clone)]
@@ -98,7 +116,8 @@ impl Proxy {
             error: None,
             in_break: false,
             offline: false,
-            breaks: 0,
+            waiting: None,
+            skipped: 0,
             epoch: 0,
             max_height,
             qualities: Vec::new(),
@@ -149,6 +168,7 @@ impl Proxy {
         g.last_publish = None;
         g.last_status = None;
         g.offline = false;
+        g.no_break();
         g.error = None;
         g.epoch += 1;
         g.generation
@@ -170,7 +190,7 @@ impl Proxy {
         g.last_publish = None;
         g.last_status = None;
         g.offline = false;
-        g.in_break = false;
+        g.no_break();
         g.error = None;
     }
 
@@ -189,9 +209,14 @@ impl Proxy {
         (g.qualities.clone(), g.quality.clone())
     }
 
-    /// Breaks seen in this session (the player's "ad break skipped" notice counts them).
-    pub fn breaks(&self) -> u64 {
-        self.state.lock().unwrap().breaks
+    /// Breaks left behind in this session (the player's "ad break skipped" notice counts them).
+    pub fn skipped(&self) -> u64 {
+        self.state.lock().unwrap().skipped
+    }
+
+    /// The break the viewer waits out, no clean picture meanwhile.
+    pub fn waiting(&self) -> Option<Wait> {
+        self.state.lock().unwrap().waiting
     }
 
     pub fn master_url(&self) -> String {
@@ -232,7 +257,8 @@ fn status_json(g: &State, s: &LiveSession, refreshing: bool) -> serde_json::Valu
         "login": s.login, "uptime_s": g.started.elapsed().as_secs(), "requests": g.requests,
         "generation": g.generation, "in_break": s.timeline.in_break(), "sketch": s.timeline.sketch(),
         "main": x.main, "backup": x.backup, "ads_dropped": x.ads_dropped, "starved": x.starved,
-        "breaks": x.breaks, "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(),
+        "breaks": x.breaks, "skipped": x.skipped, "waiting": s.waiting().map(|w| w.line(Instant::now())),
+        "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(),
         "backup_quality": s.backup_quality(), "backup_way": s.backup_way(),
         "playlist_seq": g.playlist_seq,
         "last_publish_age_s": g.last_publish.map(|t| t.elapsed().as_secs()),
@@ -274,8 +300,7 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                             g.last_publish = Some(Instant::now());
                             g.generation += 1;
                         }
-                        g.in_break = s.timeline.in_break();
-                        g.breaks = s.timeline.stats.breaks;
+                        g.set_break(&s);
                         g.qualities = s.main.variants.clone();
                         g.quality = s.main.quality.clone();
                         g.inf = s.main.inf.clone();
@@ -348,8 +373,7 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                         g.generation += 1;
                     }
                 }
-                g.in_break = s.timeline.in_break();
-                g.breaks = s.timeline.stats.breaks;
+                g.set_break(&s);
                 g.last_status = Some(status_json(&g, &s, false));
                 g.session = Some(s);
             }
@@ -541,6 +565,22 @@ mod tests {
         let long = vec![b'A'; 100];
         let mut bad = BufReader::new(&long[..]);
         assert!(read_line_limited(&mut bad, &mut buf, 64).is_err());
+    }
+
+    #[test]
+    fn a_switch_forgets_the_last_channels_break() {
+        let tw = crate::twitch::Twitch::new(Default::default(), None);
+        let proxy = Proxy::start(tw, 0, 1080, Arc::new(|_| {})).unwrap();
+        let seen = |p: &Proxy| (p.in_break(), p.waiting().is_some(), p.skipped());
+        for leave in [(|p: &Proxy| p.stop()) as fn(&Proxy), |p| { p.switch(""); }] {
+            {
+                let mut g = proxy.state.lock().unwrap();
+                (g.in_break, g.waiting, g.skipped) = (true, Some(crate::live::Wait { ends_at: None }), 2);
+            }
+            assert_eq!(seen(&proxy), (true, true, 2));
+            leave(&proxy);
+            assert_eq!(seen(&proxy), (false, false, 0));
+        }
     }
 
     #[test]

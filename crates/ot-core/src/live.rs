@@ -2,6 +2,7 @@
 
 use crate::config::Way;
 use crate::hls::{self, Segment};
+use crate::i18n::{tr, trf};
 use crate::timeline::Timeline;
 use crate::twitch::Twitch;
 use std::time::{Duration, Instant};
@@ -81,6 +82,31 @@ pub struct Upstream {
     pub fake_stuck: Option<(Instant, Instant)>,
     stuck_text: Option<String>,
     pub fake_error: Option<Instant>,
+    /// When the commercial break in the playlist ends, as its newest segments told it.
+    break_ends: Option<Instant>,
+}
+
+/// A commercial break every way has, no clean picture meanwhile (bolli session.ts BreakLeft).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wait {
+    /// None: Twitch does not tell.
+    pub ends_at: Option<Instant>,
+}
+
+impl Wait {
+    /// How long until the stream is back (bolli break-badge.ts tick).
+    pub fn line(&self, now: Instant) -> String {
+        match self.clock(now) {
+            Some(c) => trf("Back in {0}", &[&c]),
+            None => tr("Back in a moment").into(),
+        }
+    }
+
+    /// The time left as m:ss, seconds rounded up (None: not told, or over).
+    fn clock(&self, now: Instant) -> Option<String> {
+        let s = self.ends_at?.saturating_duration_since(now).as_millis().div_ceil(1000);
+        (s > 0).then(|| format!("{}:{:02}", s / 60, s % 60))
+    }
 }
 
 impl Upstream {
@@ -100,6 +126,7 @@ impl Upstream {
             fake_stuck: None,
             stuck_text: None,
             fake_error: None,
+            break_ends: None,
         }
     }
 
@@ -190,6 +217,10 @@ impl Upstream {
         }
         let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
         let new = self.cursor.select(p.segments);
+        // (only as segments come: a playlist asked twice would push the end back)
+        if !new.is_empty() {
+            self.break_ends = p.break_left.map(|s| Instant::now() + Duration::from_secs_f64(s.min(3600.0)));
+        }
         if p.ended && new.is_empty() {
             // Stream ended normally (#EXT-X-ENDLIST): re-resolve on the next refresh instead of waiting STALL.
             self.url = None;
@@ -317,6 +348,11 @@ impl LiveSession {
         main_new.iter().any(|s| s.is_ad(live_title)) || (main_new.is_empty() && self.timeline.in_break())
     }
 
+    /// The break the viewer waits out (None: there is a picture).
+    pub fn waiting(&self) -> Option<Wait> {
+        self.timeline.waiting().then_some(Wait { ends_at: self.main.break_ends })
+    }
+
     pub fn backup_quality(&self) -> &str {
         if self.backups.is_empty() {
             return "";
@@ -342,6 +378,18 @@ mod tests {
         (from..from + n)
             .map(|q| Segment { seq: q, duration: 2.0, title: "live".into(), uri: format!("u{q}"), map: None, program_date_time: None, discontinuity: false })
             .collect()
+    }
+
+    #[test]
+    fn wait_counts_down() {
+        // (the clock, not the line: another test changes the language meanwhile)
+        let now = std::time::Instant::now();
+        let at = |ms: u64| super::Wait { ends_at: Some(now + std::time::Duration::from_millis(ms)) }.clock(now);
+        assert_eq!(at(20_000).as_deref(), Some("0:20"));
+        assert_eq!(at(19_001).as_deref(), Some("0:20"));
+        assert_eq!(at(65_000).as_deref(), Some("1:05"));
+        assert_eq!(at(0), None);
+        assert_eq!(super::Wait { ends_at: None }.clock(now), None);
     }
 
     #[test]

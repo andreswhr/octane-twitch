@@ -38,12 +38,17 @@ pub struct Stats {
     /// Refreshes during a break in which no clean segment was available (the player waits).
     pub starved: u64,
     pub breaks: u64,
+    /// Breaks left behind with a clean picture (not those the viewer had to wait out).
+    pub skipped: u64,
     /// Segments dropped because their picture was handed out already (a rejoin, a switch of way).
     pub repeats: u64,
 }
 
 /// Maximum backward timestamp difference (ms) treated as a cross-source overlap rather than clock skew.
 const MAX_CROSS_SKEW_MS: u64 = 10_000;
+
+/// Refreshes (~2 s each) without a clean segment that make a break one to wait out.
+const DRY: u32 = 2;
 
 pub struct Timeline {
     window: usize,
@@ -53,6 +58,10 @@ pub struct Timeline {
     target_duration: u64,
     last: Option<(Source, Option<String>)>,
     in_break: bool,
+    /// Refreshes in a row of this break without a clean segment.
+    dry: u32,
+    /// This break is not counted in `stats.skipped` yet.
+    unskipped: bool,
     /// When the last segment appended began (its program date, ms; 0: unknown).
     last_at: u64,
     last_main_at: u64,
@@ -66,11 +75,17 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn new(window: usize) -> Timeline {
-        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, target_duration: 3, last: None, in_break: false, last_at: 0, last_main_at: 0, last_backup_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
+        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, target_duration: 3, last: None, in_break: false, dry: 0, unskipped: false, last_at: 0, last_main_at: 0, last_backup_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
     }
 
     pub fn in_break(&self) -> bool {
         self.in_break
+    }
+
+    /// Every way has the break and there is no clean picture: nothing handed out yet, or none for `DRY` refreshes (one
+    /// alone may only be the backup's next segment coming a moment late).
+    pub fn waiting(&self) -> bool {
+        self.in_break && (self.segs.is_empty() || self.dry >= DRY)
     }
 
     /// Output media sequence number of `segments()[0]`.
@@ -138,7 +153,9 @@ impl Timeline {
         let ends_in_ad = main_new.last().is_some_and(|s| s.is_ad(live_title));
         if ads > 0 && !self.in_break {
             self.stats.breaks += 1;
+            self.unskipped = true;
         }
+        let waited = self.waiting();
         self.stats.ads_dropped += ads as u64;
         for s in &lives {
             self.append(s, Source::Main);
@@ -151,11 +168,29 @@ impl Timeline {
             if clean.is_empty() && ads > 0 {
                 self.stats.starved += 1;
             }
+            if clean.is_empty() {
+                self.dry += 1;
+            } else {
+                self.dry = 0;
+                self.skip();
+            }
             for s in clean {
                 self.append(s, Source::Backup);
             }
         } else if !lives.is_empty() {
             self.in_break = false;
+            self.dry = 0;
+            if waited {
+                self.unskipped = false;
+            }
+            self.skip();
+        }
+    }
+
+    /// The break under way was left behind: counted once.
+    fn skip(&mut self) {
+        if std::mem::take(&mut self.unskipped) {
+            self.stats.skipped += 1;
         }
     }
 
@@ -242,6 +277,33 @@ mod tests {
         t.push(&[seg(1, "Amazon|1", "ad")], &[seg(9, "Amazon|1", "ad")], "live");
         assert_eq!(t.stats.starved, 1);
         assert_eq!(t.sketch(), "M");
+    }
+
+    #[test]
+    fn a_break_every_way_has_is_waited_out_not_skipped() {
+        let ad = |q| [seg(q, "Amazon|1", "ad")];
+        // At the start: nothing to show from the first refresh until main is live.
+        let mut t = Timeline::new(6);
+        t.push(&ad(0), &ad(0), "live");
+        assert!(t.waiting());
+        t.push(&[], &[], "live");
+        assert!(t.waiting());
+        t.push(&[seg(1, "live", "m")], &ad(1), "live");
+        assert!(!t.waiting());
+        assert_eq!((t.stats.breaks, t.stats.skipped), (1, 0));
+        // Mid-stream: one refresh without a segment is not a wait, two are; a way without the break ends it.
+        t.push(&ad(2), &[], "live");
+        assert!(t.in_break() && !t.waiting());
+        t.push(&ad(3), &ad(3), "live");
+        assert!(t.waiting());
+        t.push(&ad(4), &[seg(50, "live", "b")], "live");
+        assert!(t.in_break() && !t.waiting());
+        assert_eq!((t.stats.breaks, t.stats.skipped), (2, 1));
+        t.push(&[seg(5, "live", "m")], &[], "live");
+        assert_eq!(t.stats.skipped, 1);
+        // Over within a refresh: skipped.
+        t.push(&[seg(6, "Amazon|2", "ad"), seg(7, "live", "m")], &[], "live");
+        assert_eq!((t.stats.breaks, t.stats.skipped), (3, 2));
     }
 
     #[test]

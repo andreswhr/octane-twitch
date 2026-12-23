@@ -33,6 +33,8 @@ pub struct MediaPlaylist {
     pub ended: bool,
     /// Whether some DATERANGE carries the ad class.
     pub ad_daterange: bool,
+    /// Seconds of the commercial break still to come after the newest segment (bolli ads.ts breakLeft; None: not told).
+    pub break_left: Option<f64>,
 }
 
 /// Value of `name` in an attribute list (`A=1,B="x,y"`).
@@ -153,6 +155,8 @@ pub fn parse_media(text: &str, base: &str, ad_class: &str) -> MediaPlaylist {
     let mut map: Option<String> = None;
     let mut pdt: Option<String> = None;
     let mut disc = false;
+    // The newest ad's start (ms) and the break's end as it tells it, and where the newest segment ends.
+    let (mut ad_start, mut break_end, mut edge) = (0u64, 0.0f64, 0.0f64);
     for line in text.lines() {
         let line = line.trim();
         if let Some(v) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
@@ -165,6 +169,7 @@ pub fn parse_media(text: &str, base: &str, ad_class: &str) -> MediaPlaylist {
             map = Some(format!("#EXT-X-MAP:URI=\"{uri}\""));
         } else if line.starts_with("#EXT-X-PROGRAM-DATE-TIME:") {
             pdt = Some(line.to_string());
+            edge = crate::favorites::parse_iso_ms(&line[25..]) as f64;
         } else if line == "#EXT-X-DISCONTINUITY" {
             disc = true;
         } else if line == "#EXT-X-ENDLIST" {
@@ -172,10 +177,18 @@ pub fn parse_media(text: &str, base: &str, ad_class: &str) -> MediaPlaylist {
         } else if line.starts_with("#EXT-X-DATERANGE:") {
             if attr(&line[17..], "CLASS").is_some_and(|c| c.contains(ad_class)) {
                 p.ad_daterange = true;
+                let start = attr(&line[17..], "START-DATE").map(crate::favorites::parse_iso_ms).unwrap_or(0);
+                if start > 0 && start >= ad_start {
+                    ad_start = start;
+                    break_end = start as f64 + ad_and_rest(&line[17..]) * 1000.0;
+                }
             }
         } else if let Some(v) = line.strip_prefix("#EXTINF:") {
             let (d, t) = v.split_once(',').unwrap_or((v, ""));
             dur = d.parse().unwrap_or(0.0);
+            if edge > 0.0 {
+                edge += dur * 1000.0;
+            }
             title = t.to_string();
         } else if !line.is_empty() && !line.starts_with('#') {
             p.segments.push(Segment {
@@ -190,7 +203,21 @@ pub fn parse_media(text: &str, base: &str, ad_class: &str) -> MediaPlaylist {
             seq += 1;
         }
     }
+    if ad_start > 0 && edge > 0.0 {
+        p.break_left = Some(((break_end - edge) / 1000.0).max(0.0)).filter(|s| s.is_finite());
+    }
     p
+}
+
+/// Seconds from an ad's start to the end of its break (bolli ads.ts breakLeft): its own length, and the ads after it
+/// as long as the break's length shares out per ad.
+fn ad_and_rest(list: &str) -> f64 {
+    let num = |name: &str| attr(list, name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+    let duration = num("DURATION").unwrap_or(0.0);
+    let ads = num("X-TV-TWITCH-AD-POD-LENGTH").unwrap_or(1.0);
+    let ad = num("X-TV-TWITCH-AD-POD-POSITION").unwrap_or(0.0) + 1.0;
+    let filled = num("X-TV-TWITCH-AD-POD-FILLED-DURATION").unwrap_or(duration * ads);
+    duration + (ads - ad) * filled / ads
 }
 
 /// A past broadcast's media playlist for the TV's player (bolli master.ts pastBroadcast): its addresses made whole
@@ -281,6 +308,24 @@ https://b/1440.m3u8
         assert!(p.segments[0].is_ad("live") && !p.segments[1].is_ad("live"));
         assert!(p.segments[0].discontinuity && p.segments[1].discontinuity);
         assert_eq!(p.segments[1].map.as_deref(), Some("#EXT-X-MAP:URI=\"https://c/init.mp4\""));
+    }
+
+    #[test]
+    fn break_left_tells_the_rest_of_the_pod() {
+        let ad = |start: &str, pos: u32| format!("#EXT-X-DATERANGE:ID=\"stitched-ad-{pos}\",CLASS=\"twitch-stitched-ad\",START-DATE=\"{start}\",DURATION=15.000,X-TV-TWITCH-AD-POD-POSITION=\"{pos}\",X-TV-TWITCH-AD-POD-LENGTH=\"2\",X-TV-TWITCH-AD-POD-FILLED-DURATION=\"30.000\"\n");
+        let segs = "#EXT-X-PROGRAM-DATE-TIME:2026-12-23T10:00:00.000Z\n#EXTINF:2.000,Amazon|1\nhttps://c/0.ts\n#EXTINF:2.000,Amazon|1\nhttps://c/1.ts\n";
+        let left = |t: &str| parse_media(t, "https://c/p.m3u8", "twitch-stitched-ad").break_left;
+        // First ad of two: 15 s of its own and 15 s of the other, 4 s of them listed.
+        assert_eq!(left(&format!("{}{segs}", ad("2026-12-23T10:00:00.000Z", 0))), Some(26.0));
+        // The newest ad tells it, wherever its line is.
+        assert_eq!(left(&format!("{}{}{segs}", ad("2026-12-23T10:00:00.000Z", 1), ad("2026-12-23T09:59:45.000Z", 0))), Some(11.0));
+        // Past its end: none left. No break, no dates or a start that is no date: not told.
+        assert_eq!(left(&format!("{}{segs}", ad("2026-12-23T09:00:00.000Z", 1))), Some(0.0));
+        assert_eq!(left(segs), None);
+        assert_eq!(left(&format!("{}#EXTINF:2.000,Amazon|1\nhttps://c/0.ts\n", ad("2026-12-23T10:00:00.000Z", 0))), None);
+        assert_eq!(left(&format!("{}{segs}", ad("x", 0))), None);
+        // Numbers Rust reads and bolli would not: taken as missing.
+        assert_eq!(left(&format!("{}{segs}", ad("2026-12-23T10:00:00.000Z", 1).replace("15.000", "inf").replace("30.000", "nan"))), Some(0.0));
     }
 
     #[test]
