@@ -37,6 +37,7 @@ struct ReadyImg {
     palette: Palette,
     loaded_at: Instant,
     anim: Option<Anim>,
+    opaque: bool,
     used: Instant,
 }
 
@@ -52,6 +53,8 @@ struct Decoded {
     h: u32,
     palette: Palette,
     anim: Option<Anim>,
+    /// No see-through pixels.
+    opaque: bool,
 }
 
 struct JobQueue {
@@ -123,7 +126,7 @@ fn decode_anim(b: &[u8]) -> Option<Decoded> {
         }
     }
     let palette = Palette::from_rgba(frames[0].buffer().as_raw(), w0, h0, (w0 / 96).max(2));
-    Some(Decoded { px: sheet, w: sw, h: sh, palette, anim: Some(Anim { cols, fw, fh, ends }) })
+    Some(Decoded { px: sheet, w: sw, h: sh, palette, anim: Some(Anim { cols, fw, fh, ends }), opaque: false })
 }
 
 fn decode(b: &[u8]) -> Option<Decoded> {
@@ -134,12 +137,13 @@ fn decode(b: &[u8]) -> Option<Decoded> {
     }
     let im = image::load_from_memory(b).ok()?;
     let im = if im.width() > 960 { im.thumbnail(960, 960) } else { im };
+    let opaque = !im.color().has_alpha();
     let rgba = im.to_rgba8();
     let (w, h) = rgba.dimensions();
     let raw = rgba.into_raw();
     let stride = (w / 96).max(2);
     let palette = Palette::from_rgba(&raw, w, h, stride);
-    Some(Decoded { px: raw, w, h, palette, anim: None })
+    Some(Decoded { px: raw, w, h, palette, anim: None, opaque })
 }
 
 impl Images {
@@ -239,6 +243,11 @@ impl Images {
         }
     }
 
+    /// True once the picture is in, fully faded in and without see-through parts: nothing under it can show.
+    pub fn covers(&self, url: &str) -> bool {
+        matches!(self.slots.get(url), Some(Slot::Ready(r)) if r.opaque) && self.fade(url) >= 0.999
+    }
+
     /// Extracted cover-art palette if decoded.
     pub fn palette(&self, url: &str) -> Option<&Palette> {
         match self.slots.get(url) {
@@ -265,6 +274,7 @@ impl Images {
                     palette: d.palette,
                     loaded_at: Instant::now(),
                     anim: d.anim,
+                    opaque: d.opaque,
                     used: Instant::now(),
                 }),
                 None => Slot::Failed(Instant::now()),
