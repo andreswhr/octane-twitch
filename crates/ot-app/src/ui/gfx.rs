@@ -12,6 +12,7 @@
 #![allow(non_snake_case, dead_code)]
 
 use super::palette::{cos_f32, sin_f32, sqrt_f32};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 
 pub type GLuint = c_uint;
@@ -126,7 +127,7 @@ struct Vtx {
 }
 
 const VS: &str = "attribute vec2 aPos; attribute vec2 aUv; attribute vec4 aCol; attribute vec4 aRect; attribute vec4 aPar;\n\
-uniform float uScale; uniform vec2 uView;\n\
+uniform mediump float uScale; uniform vec2 uView;\n\
 varying vec2 vUv; varying vec4 vCol; varying vec4 vRect; varying vec4 vPar; varying vec2 vPos;\n\
 void main(){ vUv=aUv; vCol=aCol; vRect=aRect; vPar=aPar; vPos=aPos;\n\
   vec2 p = aPos * uScale; gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0); }\n";
@@ -171,6 +172,10 @@ void main(){ float d = sdf(); float a = cover(d, 0.6 / uScale);\n\
   float l = dot(c, vec3(0.299, 0.587, 0.114)); c = clamp(mix(vec3(l), c, 1.6 + 0.5 * lens) * (1.08 + 0.15 * lens) + 0.025 + 0.02 * lens, 0.0, 1.0);\n\
   c = mix(c, c * vec3(1.03, 0.94, 1.1) + vec3(0.012, 0.0, 0.03), e * 0.45);\n\
   gl_FragColor = vec4(c, vCol.a * a); }\n";
+// What the shape and image shaders come to away from the outline, for a fraction of the cost.
+const FS_PLAIN: &str = "void main(){ gl_FragColor = vCol; }\n";
+const FS_PLAIN_IMAGE: &str = "uniform sampler2D uTex;\n\
+void main(){ gl_FragColor = texture2D(uTex, vUv) * vCol; }\n";
 const PRECISION: &str = "#ifdef GL_ES\nprecision mediump float;\n#endif\n";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -181,6 +186,35 @@ enum P {
     Blur = 3,
     Glare = 4,
     Liquid = 5,
+    Plain = 6,
+    PlainImage = 7,
+}
+
+impl P {
+    fn needs_tex(self) -> bool {
+        !matches!(self, P::Shape | P::Glare | P::Plain)
+    }
+}
+
+/// A box on screen: left, top, right, bottom.
+type Edges = [f32; 4];
+
+/// Shapes with less inside than this (square units) aren't worth an extra draw.
+const MIN_INSIDE: f32 = 6000.0;
+
+/// How far inside a rounded box (corners `r`) every point is at least `edge` away from its outline.
+fn inset(r: f32, edge: f32) -> f32 {
+    if r > edge {
+        r - (r - edge) * std::f32::consts::FRAC_1_SQRT_2
+    } else {
+        edge
+    }
+}
+
+/// `a` without `hole`: the strips above, below, left and right of it.
+fn around(a: Edges, hole: Edges) -> [Edges; 4] {
+    let h = [hole[0].clamp(a[0], a[2]), hole[1].clamp(a[1], a[3]), hole[2].clamp(a[0], a[2]), hole[3].clamp(a[1], a[3])];
+    [[a[0], a[1], a[2], h[1]], [a[0], h[3], a[2], a[3]], [a[0], h[1], h[0], h[3]], [h[2], h[1], a[2], h[3]]]
 }
 
 #[derive(Default, Clone, Copy)]
@@ -253,7 +287,7 @@ struct SavedState {
 }
 
 pub struct Gfx {
-    progs: [Prog; 6],
+    progs: [Prog; 8],
     vbo: GLuint,
     vtx: Vec<Vtx>,
     cur: Option<P>,
@@ -268,7 +302,31 @@ pub struct Gfx {
     radial: Option<Texture>,
     vignette_home: Option<Texture>,
     vignette_detail: Option<Texture>,
+    /// Corners of soft shadows by corner radius, blur and size (`shadow_corner`).
+    shadows: HashMap<[u32; 3], Texture>,
     pub draw_calls: u32,
+}
+
+fn lerp(a: f32, b: f32, k: f32) -> f32 {
+    a + (b - a) * k
+}
+
+/// One corner of a box's soft shadow, from `blur` outside the box to `k` inside, a texel every two units or less. Further in,
+/// the shadow only changes across the nearest edge, so stretching the innermost texels draws the rest.
+fn shadow_corner([r, blur, k]: [u32; 3]) -> Texture {
+    let n = ((blur + k) / 2 + 2) as usize;
+    let (r, blur, k) = (r as f32, blur as f32, k as f32);
+    let mut px = vec![0u8; n * n];
+    // How far a texel is from the rounded corner's centre: the first is `blur` outside the box, the last `k` inside.
+    let q = |i: usize| r + blur - i as f32 / (n - 1) as f32 * (blur + k);
+    for (i, a) in px.iter_mut().enumerate() {
+        let (qx, qy) = (q(i % n), q(i / n));
+        let (ox, oy) = (qx.max(0.0), qy.max(0.0));
+        let d = sqrt_f32(ox * ox + oy * oy) + qx.max(qy).min(0.0) - r;
+        let t = ((d + blur) / (2.0 * blur)).clamp(0.0, 1.0);
+        *a = ((1.0 - t * t * (3.0 - 2.0 * t)) * 255.0 + 0.5) as u8;
+    }
+    Texture::upload(&px, n as i32, n as i32, true, 1.0)
 }
 
 fn cs(s: &str) -> CString {
@@ -292,7 +350,8 @@ unsafe fn shader(ty: GLenum, parts: &[&str]) -> GLuint {
 }
 
 unsafe fn program(fs: &str) -> anyhow::Result<Prog> {
-    let v = shader(GL_VERTEX_SHADER, &[PRECISION, VS]);
+    // Full precision (the default here): with 16 bits, positions past 1024 round to whole pixels.
+    let v = shader(GL_VERTEX_SHADER, &[VS]);
     let f = shader(GL_FRAGMENT_SHADER, &[PRECISION, FS_COMMON, fs]);
     let p = glCreateProgram();
     glAttachShader(p, v);
@@ -374,6 +433,8 @@ impl Gfx {
                 program(FS_BLUR)?,
                 program(FS_GLARE)?,
                 program(FS_LIQUID)?,
+                program(FS_PLAIN)?,
+                program(FS_PLAIN_IMAGE)?,
             ];
             let mut vbo = 0;
             glGenBuffers(1, &mut vbo);
@@ -398,6 +459,7 @@ impl Gfx {
                 radial: None,
                 vignette_home: None,
                 vignette_detail: None,
+                shadows: HashMap::new(),
                 draw_calls: 0,
             })
         }
@@ -440,6 +502,9 @@ impl Gfx {
     pub fn begin(&mut self, clear: Color) {
         self.draw_calls = 0;
         self.bound_prog = 0;
+        if self.shadows.len() > 32 {
+            self.shadows.clear(); // sizes left behind by animations
+        }
         unsafe {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glBindBuffer(GL_ARRAY_BUFFER, self.vbo);
@@ -539,7 +604,7 @@ impl Gfx {
                 glUseProgram(pr.prog);
                 glUniform1f(pr.u_scale, self.scale);
                 glUniform2f(pr.u_view, self.surf_w as f32, self.surf_h as f32);
-                if !matches!(p, P::Shape | P::Glare) {
+                if p.needs_tex() {
                     glUniform1i(pr.u_tex, 0);
                 }
                 glBindBuffer(GL_ARRAY_BUFFER, self.vbo);
@@ -556,7 +621,7 @@ impl Gfx {
                 attr(pr.a_par, 4, GL_FLOAT, false, 36);
                 self.bound_prog = pr.prog;
             }
-            if !matches!(p, P::Shape | P::Glare) {
+            if p.needs_tex() {
                 glBindTexture(GL_TEXTURE_2D, self.cur_tex);
             }
             glBufferData(GL_ARRAY_BUFFER, (n * stride) as isize, self.vtx.as_ptr() as *const c_void, GL_STREAM_DRAW);
@@ -567,8 +632,7 @@ impl Gfx {
     }
 
     fn want(&mut self, p: P, tex: GLuint) {
-        let needs_tex = !matches!(p, P::Shape | P::Glare);
-        if self.cur != Some(p) || (needs_tex && self.cur_tex != tex) || self.vtx.len() > 24000 {
+        if self.cur != Some(p) || (p.needs_tex() && self.cur_tex != tex) || self.vtx.len() > 24000 {
             self.flush();
             self.cur = Some(p);
             self.cur_tex = tex;
@@ -581,6 +645,8 @@ impl Gfx {
         [((c >> 16) & 255) as u8, ((c >> 8) & 255) as u8, (c & 255) as u8, (c >> 24) as u8]
     }
 
+    /// The rounded-corner shaders cost about three times a plain one and only matter near the outline: what lies further
+    /// in is drawn plain, or not at all in a ring.
     #[allow(clippy::too_many_arguments)]
     fn quad_cols(
         &mut self,
@@ -601,32 +667,56 @@ impl Gfx {
         uv: [f32; 4],
         grow: f32,
     ) {
-        if w <= 0.0 || h <= 0.0 {
+        let cols = [c00, c10, c11, c01];
+        if w <= 0.0 || h <= 0.0 || cols.iter().all(|c| c[3] == 0) {
             return;
         }
-        self.want(p, tex);
         let (cx, cy, hw, hh) = (x + w / 2.0, y + h / 2.0, w / 2.0, h / 2.0);
         let radius = radius.min(hw).min(hh);
-        let (x0, y0, x1, y1) = (x - grow, y - grow, x + w + grow, y + h + grow);
-        let fu = |xx: f32| uv[0] + (xx - x) / w * (uv[2] - uv[0]);
-        let fv = |yy: f32| uv[1] + (yy - y) / h * (uv[3] - uv[1]);
-        let mk = |xx: f32, yy: f32, col: [u8; 4]| Vtx {
-            x: xx,
-            y: yy,
-            u: fu(xx),
-            v: fv(yy),
-            color: col,
-            cx,
-            cy,
-            hw,
-            hh,
-            radius,
-            soft,
-            ring,
-            pad,
+        let whole = [x - grow, y - grow, x + w + grow, y + h + grow];
+        let flat = cols.iter().all(|c| *c == cols[0]);
+        let mk = |xx: f32, yy: f32| {
+            let (fx, fy) = ((xx - x) / w, (yy - y) / h);
+            let color = if flat {
+                cols[0]
+            } else {
+                let (kx, ky) = (((xx - whole[0]) / (whole[2] - whole[0])).clamp(0.0, 1.0), ((yy - whole[1]) / (whole[3] - whole[1])).clamp(0.0, 1.0));
+                std::array::from_fn(|i| {
+                    let at = |n: usize| cols[n][i] as f32;
+                    (lerp(lerp(at(0), at(1), kx), lerp(at(3), at(2), kx), ky) + 0.5) as u8
+                })
+            };
+            Vtx { x: xx, y: yy, u: uv[0] + fx * (uv[2] - uv[0]), v: uv[1] + fy * (uv[3] - uv[1]), color, cx, cy, hw, hh, radius, soft, ring, pad }
         };
-        let (a, b, cc, d) = (mk(x0, y0, c00), mk(x1, y0, c10), mk(x1, y1, c11), mk(x0, y1, c01));
-        self.vtx.extend_from_slice(&[a, b, cc, a, cc, d]);
+        let put = |g: &mut Gfx, p: P, e: Edges| {
+            if e[2] > e[0] && e[3] > e[1] {
+                g.want(p, tex);
+                let (a, b, c, d) = (mk(e[0], e[1]), mk(e[2], e[1]), mk(e[2], e[3]), mk(e[0], e[3]));
+                g.vtx.extend_from_slice(&[a, b, c, a, c, d]);
+            }
+        };
+        let plain = match p {
+            P::Shape => P::Plain,
+            P::Image => P::PlainImage,
+            _ => return put(self, p, whole),
+        };
+        if radius <= 0.0 && soft <= 0.0 && ring <= 0.0 {
+            return put(self, plain, whole);
+        }
+        let m = inset(radius, ring + soft.max(0.5 / self.scale));
+        let inside = [x + m, y + m, x + w - m, y + h - m];
+        if w <= 2.0 * m || h <= 2.0 * m || (w - 2.0 * m) * (h - 2.0 * m) < MIN_INSIDE {
+            return put(self, p, whole);
+        }
+        // They don't overlap: start with the one that can join the draw before it.
+        let plain_first = ring <= 0.0 && self.cur == Some(plain) && (!plain.needs_tex() || self.cur_tex == tex);
+        if plain_first {
+            put(self, plain, inside);
+        }
+        around(whole, inside).into_iter().for_each(|e| put(self, p, e));
+        if ring <= 0.0 && !plain_first {
+            put(self, plain, inside);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -667,7 +757,53 @@ impl Gfx {
 
     /// A soft shadow / glow: the rounded box blurred by `blur` units.
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, blur: f32, c: Color) {
-        self.quad(P::Shape, 0, x, y, w, h, c, r, blur, 0.0, [0.0; 4], blur * 1.6);
+        self.shadow_around(x, y, w, h, r, blur, c, None);
+    }
+
+    /// The shadow of something opaque: `over` (x, y, w, h, corners) hides what is under it, so that isn't drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shadow_under(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, blur: f32, c: Color, over: [f32; 5]) {
+        let [ox, oy, ow, oh, or] = over;
+        let m = inset(or, 1.0 / self.scale);
+        self.shadow_around(x, y, w, h, r, blur, c, Some([ox + m, oy + m, ox + ow - m, oy + oh - m]));
+    }
+
+    /// Nine pieces of one small texture: the shape shader would do the same sums for every pixel, at five times the cost.
+    #[allow(clippy::too_many_arguments)]
+    fn shadow_around(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, blur: f32, c: Color, hole: Option<Edges>) {
+        if w <= 0.0 || h <= 0.0 || c >> 24 == 0 {
+            return;
+        }
+        let blur = blur.round().max(1.0);
+        let r = r.min(w / 2.0).min(h / 2.0);
+        let k = r.max(blur).min(w / 2.0).min(h / 2.0);
+        let key = [r.round() as u32, blur as u32, k.round() as u32];
+        let tex = self.shadows.entry(key).or_insert_with(|| shadow_corner(key));
+        let (id, half) = (tex.id, 0.5 / tex.w as f32);
+        let color = self.pack_col(c);
+        let (xs, ys) = ([x - blur, x + k, x + w - k, x + w + blur], [y - blur, y + k, y + h - k, y + h + blur]);
+        let ends = [half, 1.0 - half, 1.0 - half, half];
+        self.want(P::Alpha, id);
+        for (i, j) in (0..9).map(|n| (n % 3, n / 3)) {
+            let e = [xs[i], ys[j], xs[i + 1], ys[j + 1]];
+            let mk = |x: f32, y: f32| {
+                let (u, v) = (lerp(ends[i], ends[i + 1], (x - e[0]) / (e[2] - e[0])), lerp(ends[j], ends[j + 1], (y - e[1]) / (e[3] - e[1])));
+                Vtx { x, y, u, v, color, ..Vtx::default() }
+            };
+            let parts = match hole {
+                Some(o) if o[0] < e[2] && e[0] < o[2] && o[1] < e[3] && e[1] < o[3] => around(e, o),
+                _ => [e, [0.0; 4], [0.0; 4], [0.0; 4]],
+            };
+            for p in parts.into_iter().filter(|p| p[2] > p[0] && p[3] > p[1]) {
+                let (a, b, c, d) = (mk(p[0], p[1]), mk(p[2], p[1]), mk(p[2], p[3]), mk(p[0], p[3]));
+                self.vtx.extend_from_slice(&[a, b, c, a, c, d]);
+            }
+        }
+    }
+
+    /// False while what is drawn is being faded.
+    pub fn is_solid(&self) -> bool {
+        *self.opacity.last().unwrap_or(&1.0) >= 1.0
     }
 
     /// Inner outline `t` wide inside the rounded box (`gfx_ring`).
