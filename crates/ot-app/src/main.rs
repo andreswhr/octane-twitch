@@ -8,6 +8,7 @@ mod catalog;
 #[allow(dead_code)]
 mod ffi;
 mod luna;
+mod legacy_plane;
 mod plane;
 mod watch;
 mod player;

@@ -42,6 +42,9 @@ pub struct Player {
     app_id: String,
     window_id: Option<String>,
     media_id: Option<String>,
+    /// webOS 3/4, where there is no exported window: the picture's plane, and the video data it waits for.
+    plane: Option<crate::legacy_plane::Plane>,
+    video_info: Option<serde_json::Value>,
     load_seq: u32,
     sub_tok: Option<std::ffi::c_ulong>,
     generation: u64,
@@ -87,6 +90,8 @@ impl Player {
             app_id: app_id.to_string(),
             window_id,
             media_id: None,
+            plane: None,
+            video_info: None,
             load_seq: 0,
             sub_tok: None,
             generation: 0,
@@ -214,7 +219,8 @@ impl Player {
         self.load_sent = Some(Instant::now());
         #[cfg(feature = "debug-log")]
         let hls_flag;
-        let win = self.window_id.as_deref().map(|w| format!(r#","windowId":"{w}""#)).unwrap_or_default();
+        let window_id = self.window_id.as_deref().or_else(|| crate::legacy_plane::Plane::available().then_some("window_id_dummy"));
+        let win = window_id.map(|w| format!(r#","windowId":"{w}""#)).unwrap_or_default();
         let (uri, hls) = match &self.vod {
             Some((u, h)) => (u.clone(), *h),
             None => (format!("{}?r={seq}", self.proxy.master_url()), true),
@@ -323,6 +329,8 @@ impl Player {
 
     fn unload(&mut self) {
         self.next_seq();
+        self.plane = None;
+        self.video_info = None;
         if let Some(mid) = self.media_id.take() {
             let _ = self.luna.call("luna://com.webos.media/unload", &format!(r#"{{"mediaId":"{mid}"}}"#), TAG_OTHER);
         }
@@ -430,6 +438,19 @@ impl Player {
                     }
                     if let Some(vi) = v.get("videoInfo") {
                         self.video = format!("{}x{}@{}", vi["width"], vi["height"], vi["frameRate"]);
+                        if let (Some(plane), Some(mid)) = (&mut self.plane, &self.media_id) {
+                            plane.update(mid, vi);
+                        }
+                        self.video_info = Some(vi.clone());
+                    }
+                    // ACB refuses the loaded state (errorCode 12) until the pipeline itself has loaded.
+                    if v.get("loadCompleted").is_some() && self.window_id.is_none() && self.plane.is_none() {
+                        if let Some(mid) = &self.media_id {
+                            self.plane = crate::legacy_plane::Plane::attach(&self.app_id, mid);
+                            if let (Some(plane), Some(vi)) = (&mut self.plane, &self.video_info) {
+                                plane.update(mid, vi);
+                            }
+                        }
                     }
                     if v.get("playing").is_some() && self.phase == Phase::Loading {
                         self.phase = Phase::Playing;
@@ -482,6 +503,9 @@ impl Player {
                     }
                 }
             }
+        }
+        if let Some(plane) = &mut self.plane {
+            plane.tick();
         }
     }
 }
