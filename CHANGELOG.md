@@ -4,6 +4,8 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 
 ## [Unreleased]
 
+- Show the video on webOS 3 and 4, where there is no exported window (libAcbAPI).
+
 ## [0.5.0]
 
 Release 0.5.0: see CHANGELOG.
