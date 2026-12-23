@@ -132,12 +132,21 @@ impl App {
             return;
         }
 
+        // Under a picture that hides them, the card's base and the middle of its shadows aren't drawn.
+        let covered = c.kind != Kind::Channel && g.is_solid() && img.covers(&c.image);
+        let mut shadow = |y: f32, blur: f32, col: Color| {
+            if covered {
+                g.shadow_under(cx, y, cw, ch, rad, blur, col, [cx, cy, cw, ch, rad]);
+            } else {
+                g.shadow(cx, y, cw, ch, rad, blur, col);
+            }
+        };
         if focused {
             // Deep soft elevation shadow + dynamic cover-art ambient glow.
-            g.shadow(cx, cy + 16.0, cw, ch, rad, 34.0, rgba(0, 0, 0, 150));
-            g.shadow(cx, cy + 6.0, cw, ch, rad, 28.0, alpha(acc.acc, 0.36));
+            shadow(cy + 16.0, 34.0, rgba(0, 0, 0, 150));
+            shadow(cy + 6.0, 28.0, alpha(acc.acc, 0.36));
         } else {
-            g.shadow(cx, cy + 8.0, cw, ch, rad, 14.0, rgba(0, 0, 0, 80));
+            shadow(cy + 8.0, 14.0, rgba(0, 0, 0, 80));
         }
 
         let fade = img.fade(&c.image);
@@ -151,7 +160,9 @@ impl App {
             }
             g.ring(cx + (cw - d) / 2.0, cy + (ch - d) / 2.0 - 8.0, d, d, d / 2.0, 2.0, rgba(255, 255, 255, 40));
         } else {
-            g.rrect(cx, cy, cw, ch, rad, SURFACE);
+            if !covered {
+                g.rrect(cx, cy, cw, ch, rad, SURFACE);
+            }
             if let Some(tex) = img.get(&c.image) {
                 g.image(tex, cx, cy, cw, ch, rad, alpha(0xffff_ffff, fade));
             }
