@@ -635,7 +635,7 @@ impl App {
 
     /// The channel page's preview box (bolli preview.ts): its picture until the video moves, then cut clear over it;
     /// LIVE in its corner for a live stream.
-    fn draw_preview_box(&self, g: &mut Gfx, t: &mut Text, img: &mut Images, (px, py, pw, ph): (f32, f32, f32, f32), moving: bool) {
+    fn draw_preview_box(&self, g: &mut Gfx, t: &mut Text, img: &mut Images, (px, py, pw, ph): (f32, f32, f32, f32), moving: bool, wait: Option<Wait>) {
         let Some(c) = &self.channel else { return };
         g.shadow(px, py + 12.0, pw, ph, 18.0, 28.0, rgba(0, 0, 0, 140));
         if moving {
@@ -658,9 +658,12 @@ impl App {
             g.rrect(px + 14.0, py + ph - 46.0, vw, 32.0, 6.0, rgba(0, 0, 0, 170));
             t.draw(g, &v, px + 26.0, py + ph - 42.0, 20, Weight::Bold, TEXT);
         }
+        if let Some(w) = wait {
+            self.draw_break_card(g, t, px + pw / 2.0, py + ph / 2.0, w);
+        }
     }
 
-    pub(super) fn draw_channel(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, moving: bool) {
+    pub(super) fn draw_channel(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, moving: bool, wait: Option<Wait>) {
         let acc = self.accent.cur;
         let btex = self.glass_bg.tex_id();
         self.draw_backdrop(g, img, true, 0.80);
@@ -685,7 +688,7 @@ impl App {
             // Keep Preview: the rows go under the raised box (cut at its end), the box clear over its video.
             if let Some(b) = raised {
                 self.draw_rows(g, t, img, &self.ch_rows, true, self.ch_rows_y, b.1 + b.3 + 24.0);
-                self.draw_preview_box(g, t, img, b, moving);
+                self.draw_preview_box(g, t, img, b, moving, wait);
             } else {
                 self.draw_rows(g, t, img, &self.ch_rows, true, self.ch_rows_y, 230.0);
             }
@@ -741,7 +744,7 @@ impl App {
         }
 
         let (px, py, pw, ph) = super::preview::PV_BOX;
-        self.draw_preview_box(g, t, img, (px, py, pw, ph), moving);
+        self.draw_preview_box(g, t, img, (px, py, pw, ph), moving, wait);
 
         // The buttons: Follow (signed in), Favorite, and Watch, the focused one lit.
         let btns = self.ch_buttons();

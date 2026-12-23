@@ -198,6 +198,11 @@ impl App {
         self.preview.as_ref().is_some_and(|p| p.started) && player.phase == Phase::Playing
     }
 
+    /// The commercial break the box's live stream waits out.
+    pub(super) fn preview_waiting(&self, player: &Player) -> Option<Wait> {
+        self.preview.as_ref().filter(|p| p.started && p.live).and_then(|_| player.waiting())
+    }
+
     /// Watch Live / Watch Latest Video with the box already playing it: the player takes it over as it is.
     pub(super) fn take_preview(&mut self, player: &mut Player, catalog: &Catalog) -> bool {
         let Some(p) = self.preview.clone().filter(|p| p.started && !matches!(player.phase, Phase::Failed | Phase::Ended)) else { return false };

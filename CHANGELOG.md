@@ -5,6 +5,8 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 ## [Unreleased]
 
 - Show the video on webOS 3 and 4, where there is no exported window (libAcbAPI).
+- A commercial break every stream has now says so, with the time left, in the channel preview, the player and PiP;
+  "Ad break skipped" only shows for breaks that were skipped.
 
 ## [0.5.0]
 

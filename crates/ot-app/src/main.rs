@@ -474,7 +474,7 @@ fn run() -> anyhow::Result<()> {
                 "debug": cfg!(feature = "debug-log"),
                 "t_s": t0.elapsed().as_secs(), "screen": app.screen_name(), "phase": format!("{:?}", player.phase),
                 "channel": player.login, "video": player.video, "first_frame_ms": player.first_frame_ms,
-                "buffering": player.buffering, "in_break": player.in_break(), "ui_fps": fps, "draw_calls": gfx.draw_calls,
+                "buffering": player.buffering, "in_break": player.in_break(), "waiting": player.waiting().map(|w| w.line(Instant::now())), "ui_fps": fps, "draw_calls": gfx.draw_calls,
                 "rss_kb": rss_kb(), "pos": player.position, "dur": player.duration, "paused": player.paused,
                 "reloads": player.reloads, "seen_time": player.seen_time, "media_id": player.media_id_present(),
                 "last_event_age_s": player.last_event_at.map(|t| t.elapsed().as_secs()),

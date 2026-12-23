@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The commercial break card's width.
+const BREAK_W: f32 = 380.0;
+
 impl App {
     pub(super) fn draw_player(&mut self, g: &mut Gfx, t: &mut Text, img: &mut Images, player: &Player) {
         if self.playing.is_none() {
@@ -18,6 +21,7 @@ impl App {
             g.rect(0.0, vy, vx, vh, rgba(0, 0, 0, 255));
             g.rect(vx + vw, vy, W - vx - vw, vh, rgba(0, 0, 0, 255));
         }
+        let wait = player.waiting();
         if player.phase == Phase::Loading {
             let cover = self.playing.as_ref().map(|c| c.image.as_str()).unwrap_or("");
             if let Some(tex) = img.get(cover) {
@@ -25,8 +29,15 @@ impl App {
             } else {
                 g.rect(vx, vy, vw, vh, BG);
             }
-            glass::lglass_shell(g, vx + vw / 2.0 - 150.0, vy + vh / 2.0 - 40.0, 300.0, 80.0, 40.0, rgba(16, 15, 24, 200), 1.0, &acc, 0.2);
-            t.draw_centered(g, tr("Loading…"), vx + vw / 2.0, vy + vh / 2.0 - 18.0, 32, Weight::Bold, TEXT);
+            if wait.is_none() {
+                glass::lglass_shell(g, vx + vw / 2.0 - 150.0, vy + vh / 2.0 - 40.0, 300.0, 80.0, 40.0, rgba(16, 15, 24, 200), 1.0, &acc, 0.2);
+                t.draw_centered(g, tr("Loading…"), vx + vw / 2.0, vy + vh / 2.0 - 18.0, 32, Weight::Bold, TEXT);
+            }
+        }
+        if let Some(w) = wait {
+            // (in Loading's place, or out of the standing picture's way, under the clock and the notices)
+            let (cx, cy) = if player.phase == Phase::Loading { (vx + vw / 2.0, vy + vh / 2.0) } else { (vx + vw - 56.0 - BREAK_W / 2.0, vy + 268.0) };
+            self.draw_break_card(g, t, cx, cy, w);
         }
         // The chat over everything of the picture (beside it, or over it as Settings says).
         let mut look = self.chat_look();
@@ -131,10 +142,18 @@ impl App {
             t.draw_centered(g, hint, hx + hw / 2.0, by + 19.0, 20, Weight::Bold, acc.fg);
             self.hit(bx, by, bw, bh, Hit::SkipMuted);
         }
-        if player.in_break() {
+        if player.in_break() && wait.is_none() && player.phase == Phase::Playing {
             glass::lglass_accent(g, vr - 250.0, H - 94.0, 194.0, 46.0, 23.0, 0.92, &acc);
             t.draw_centered(g, tr("Ad-free"), vr - 250.0 + 97.0, H - 83.0, 22, Weight::Bold, acc.fg);
         }
+    }
+
+    /// The commercial break's card (bolli break-badge.ts), centred on the picture: shown while every way has the break.
+    pub(super) fn draw_break_card(&self, g: &mut Gfx, t: &mut Text, cx: f32, cy: f32, wait: Wait) {
+        let (title, line) = (tr("Commercial break"), wait.line(Instant::now()));
+        glass::lglass_shell(g, cx - BREAK_W / 2.0, cy - 54.0, BREAK_W, 108.0, 28.0, rgba(16, 15, 24, 220), 1.0, &self.accent.cur, 0.2);
+        t.draw_centered(g, title, cx, cy - 38.0, 28, Weight::Bold, TEXT);
+        t.draw_centered(g, &line, cx, cy + 6.0, 24, Weight::Regular, MUTED);
     }
 
     /// The channel's round picture on the player, lit while focused (LIVE under it on a live stream).
@@ -446,6 +465,8 @@ impl App {
             g.rrect(cx - 34.0, cy - 34.0, 68.0, 68.0, 34.0, rgba(14, 13, 22, 185));
             g.rect(cx - 12.0, cy - 16.0, 8.0, 32.0, TEXT);
             g.rect(cx + 4.0, cy - 16.0, 8.0, 32.0, TEXT);
+        } else if let Some(wait) = player.waiting() {
+            self.draw_break_card(g, t, x + w / 2.0, y + h / 2.0, wait);
         }
 
         // Top-right 40x40 expand and close buttons (8 px apart) for pointer and focused remote pill.

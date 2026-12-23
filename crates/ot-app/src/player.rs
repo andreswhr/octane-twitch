@@ -61,7 +61,7 @@ pub struct Player {
     pub reloads: u32,
     #[cfg(feature = "debug-log")]
     last_clock_log: Option<Instant>,
-    seen_breaks: u64,
+    seen_skipped: u64,
     /// A video or clip (not the live proxy): its address, whether HLS, where it starts.
     vod: Option<(String, bool)>,
     start_at: f64,
@@ -108,7 +108,7 @@ impl Player {
             reloads: 0,
             #[cfg(feature = "debug-log")]
             last_clock_log: None,
-            seen_breaks: 0,
+            seen_skipped: 0,
             vod: None,
             start_at: 0.0,
             position: 0.0,
@@ -295,7 +295,7 @@ impl Player {
         self.phase = Phase::Loading;
         self.first_frame_ms = None;
         self.video.clear();
-        self.seen_breaks = 0;
+        self.seen_skipped = 0;
         self.generation = self.proxy.switch(login);
         log(&format!("player: play {login}"));
     }
@@ -343,11 +343,19 @@ impl Player {
         self.proxy.in_break()
     }
 
-    /// True once per new ad break (bolli's "commercial break skipped" notice).
-    pub fn new_break(&mut self) -> bool {
+    /// The commercial break the viewer waits out: every way has it (a recording has none).
+    pub fn waiting(&self) -> Option<ot_core::live::Wait> {
+        if self.vod.is_some() {
+            return None;
+        }
+        self.proxy.waiting()
+    }
+
+    /// True once per ad break left behind (bolli's "commercial break skipped" notice).
+    pub fn skipped_break(&mut self) -> bool {
         let b = self.proxy.skipped();
-        if b > self.seen_breaks {
-            self.seen_breaks = b;
+        if b > self.seen_skipped {
+            self.seen_skipped = b;
             return true;
         }
         false

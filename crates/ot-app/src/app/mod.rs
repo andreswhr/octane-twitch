@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use ot_core::browse::{ChannelInfo, SuggestKind, Suggestion};
 use ot_core::gate::{self, Failure, GateInfo};
 use ot_core::i18n::{self, tr, trf, trn, Lang};
+use ot_core::live::Wait;
 use ot_core::vodplay::{self, ResumeEntry, SeekTrack};
 use ot_core::favorites::{self as favcore, FavoriteState, FavoritesList, FeedCache, LatestFeed};
 use ot_core::history::{self as hist, HistoryAnswer, WatchHistory};
@@ -1280,7 +1281,7 @@ impl App {
             Screen::Category => self.draw_category(g, t, img),
             Screen::Player => self.draw_player(g, t, img, player),
             Screen::Ended => self.draw_ended(g, t, img),
-            Screen::Channel => self.draw_channel(g, t, img, self.preview_moving(player)),
+            Screen::Channel => self.draw_channel(g, t, img, self.preview_moving(player), self.preview_waiting(player)),
             Screen::Following => self.draw_following(g, t, img),
             Screen::Favorites => self.draw_favorites(g, t, img),
             Screen::Options => self.draw_options(g, t),

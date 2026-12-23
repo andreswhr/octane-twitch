@@ -283,7 +283,8 @@ impl App {
             }
             _ => {}
         }
-        if player.new_break() && self.prefs.ads_notice {
+        // (told once its clean picture plays, not while it loads)
+        if player.phase == Phase::Playing && player.skipped_break() && self.prefs.ads_notice {
             self.toast(tr("Ad break skipped"));
         }
     }
