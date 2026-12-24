@@ -46,8 +46,9 @@ low memory use (about 50 MB while browsing).
 No. It's an independent project, not affiliated with, endorsed by, or sponsored by Twitch or Amazon.
 
 ### Which TVs does it work on?
-LG TVs with webOS. It has only been tested on webOS 10.3 (an LG C5). webOS 5 to 9 should be close; webOS 4 will
-probably not show video. See [docs/WEBOS-COMPAT.md](docs/WEBOS-COMPAT.md). Reports from other models are very welcome.
+LG TVs with webOS. We only test on webOS 10.3 (an LG C5). webOS 5 to 9 should be close; webOS 4 may show
+video since 0.6.0, but nobody has confirmed it yet. See [docs/WEBOS-COMPAT.md](docs/WEBOS-COMPAT.md). Reports from other
+models are very welcome.
 
 ### Have you vibecoded this?
 Yes. I used Claude for most of the development, but I was always the one directing, reviewing and testing it on a

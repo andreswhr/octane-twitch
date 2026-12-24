@@ -2,19 +2,21 @@
 
 Each release's ipk is attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.6.0]
 
-- Show the video on webOS 3 and 4, where there is no exported window (libAcbAPI).
+- Leaving the app releases the video; coming back reconnects the live stream, or resumes a video where it was, still
+  paused if it was paused. By @ryanspice (#12).
+- A broadcast still being recorded that Twitch refuses to play now offers Watch Live, and subscriber-only videos are
+  asked again with your account. By @ryanspice (#12).
+- Home keeps your place when its rows refresh, a resting Magic Remote no longer takes the focus back, and the Unfollow
+  box works with the pointer. By @ryanspice (#12).
+- A click while the Magic Remote's cursor is hidden only brings the player's controls back.
 - A commercial break every stream has now says so, with the time left, in the channel preview, the player and PiP;
   "Ad break skipped" only shows for breaks that were skipped.
-- Home runs at 60 fps on older TVs.
-- By [@ryanspice](https://github.com/ryanspice) (#12):
-  - Leaving the app releases the video; coming back reconnects the live stream, or resumes a video where it was, still
-    paused if it was paused.
-  - A broadcast still being recorded that Twitch refuses to play now offers Watch Live, and subscriber-only videos are
-    asked again with your account.
-  - Home keeps your place when its rows refresh, a resting Magic Remote no longer takes the focus back, and the Unfollow
-    box works with the pointer.
+- Home draws much faster on older TVs: from under 30 to about 60 fps on a 2020 LG BX. By @galagus (#19).
+- First step for video on webOS 4, which has no exported window (libAcbAPI). Its author saw it work on webOS 3.4 with a
+  modified build; webOS 4 is untested, and webOS 3 still cannot start this one. By @ledocteurpeste (#20).
+- Tested by us on webOS 10.3 only.
 
 ## [0.5.0]
 
