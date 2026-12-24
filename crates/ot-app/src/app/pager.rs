@@ -46,9 +46,6 @@ impl App {
                 return;
             }
         }
-        if key == ListKey::Home {
-            self.home_keep = false;
-        }
         self.loading = false;
         self.searching = false;
         if self.current_list().as_ref() != Some(&key) {

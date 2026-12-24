@@ -7,6 +7,14 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
 - Show the video on webOS 3 and 4, where there is no exported window (libAcbAPI).
 - A commercial break every stream has now says so, with the time left, in the channel preview, the player and PiP;
   "Ad break skipped" only shows for breaks that were skipped.
+- Home runs at 60 fps on older TVs.
+- By [@ryanspice](https://github.com/ryanspice) (#12):
+  - Leaving the app releases the video; coming back reconnects the live stream, or resumes a video where it was, still
+    paused if it was paused.
+  - A broadcast still being recorded that Twitch refuses to play now offers Watch Live, and subscriber-only videos are
+    asked again with your account.
+  - Home keeps your place when its rows refresh, a resting Magic Remote no longer takes the focus back, and the Unfollow
+    box works with the pointer.
 
 ## [0.5.0]
 

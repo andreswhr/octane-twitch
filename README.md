@@ -201,6 +201,9 @@ Octane is free and always will be. If it saves you from a few ad breaks and you'
 
 Licensed under **GPL-3.0-only**; see [LICENSE](LICENSE).
 
+Code contributions by [@ryanspice](https://github.com/ryanspice) (sign-in and playback fixes, navigation, returning from
+the background).
+
 Credits and references:
 
 - [ytnative](https://github.com/danzig666/ytnative) — link-only build stubs and IPK packaging

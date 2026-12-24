@@ -144,7 +144,7 @@ pub fn vod_master(tw: &Twitch, id: &str) -> Result<(String, String), (anyhow::Er
         })?;
         let explained = token_refuses(&t);
         let url = vod_master_url(id, &t, false);
-        match tw.get(&url) {
+        match crate::http::get_hls(tw.agent(), &url) {
             Ok(text) => Ok((url, text)),
             Err(e) => {
                 let f = classify_error(&e, explained);
