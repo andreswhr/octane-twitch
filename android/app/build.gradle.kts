@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.andreswhr.octane.twitch"
         minSdk = 23
         targetSdk = 34
-        versionCode = 700
-        versionName = "0.7.0"
+        versionCode = 701
+        versionName = "0.7.1"
     }
 
     val ksPath = System.getenv("OCTANE_KEYSTORE")
