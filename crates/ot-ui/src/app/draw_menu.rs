@@ -65,7 +65,7 @@ impl App {
         } else {
             None
         };
-        let clock = local_clock();
+        let clock = local_clock(self.prefs.clock_format);
         let clock_w = t.measure(&clock, 28, Weight::Bold) + 46.0;
         let clock_h = 64.0;
         let clock_right = pip_pill.as_ref().map(|(_, px, _, _)| px - 16.0).unwrap_or(W - 56.0);

@@ -264,7 +264,7 @@ fn status_json(g: &State, s: &LiveSession, refreshing: bool) -> serde_json::Valu
     serde_json::json!({
         "login": s.login, "uptime_s": g.started.elapsed().as_secs(), "requests": g.requests,
         "generation": g.generation, "in_break": s.timeline.in_break(), "sketch": s.timeline.sketch(),
-        "main": x.main, "backup": x.backup, "ads_dropped": x.ads_dropped, "starved": x.starved,
+        "main": x.main, "backup": x.backup, "recording": x.recording, "ads_dropped": x.ads_dropped, "starved": x.starved,
         "breaks": x.breaks, "skipped": x.skipped, "waiting": s.waiting().map(|w| w.line(Instant::now())),
         "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(),
         "backup_quality": s.backup_quality(), "backup_way": s.backup_way(),
@@ -305,7 +305,7 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                     if g.epoch == want_epoch && g.want.is_none() {
                         if !s.timeline.segments().is_empty() {
                             g.playlist = s.timeline.render();
-                            g.playlist_seq = s.timeline.stats.main + s.timeline.stats.backup;
+                            g.playlist_seq = s.timeline.stats.main + s.timeline.stats.backup + s.timeline.stats.recording;
                             g.last_publish = Some(Instant::now());
                             g.generation += 1;
                         }
@@ -356,12 +356,13 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                         }
                     }
                 }
-                Ok(()) if after.main != before.main || after.backup != before.backup || after.ads_dropped != before.ads_dropped || after.repeats != before.repeats => log(&format!(
-                    "[{}]{} main={} backup={} ads={} starved={} breaks={} repeats={}",
+                Ok(()) if after.main != before.main || after.backup != before.backup || after.recording != before.recording || after.ads_dropped != before.ads_dropped || after.repeats != before.repeats => log(&format!(
+                    "[{}]{} main={} backup={} rec={} ads={} starved={} breaks={} repeats={}",
                     s.timeline.sketch(),
                     if s.timeline.in_break() { " BREAK" } else { "" },
                     after.main,
                     after.backup,
+                    after.recording,
                     after.ads_dropped,
                     after.starved,
                     after.breaks,
@@ -376,7 +377,7 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
                 if !s.timeline.segments().is_empty() {
                     let was_empty = g.playlist.is_empty();
                     g.playlist = s.timeline.render();
-                    g.playlist_seq = s.timeline.stats.main + s.timeline.stats.backup;
+                    g.playlist_seq = s.timeline.stats.main + s.timeline.stats.backup + s.timeline.stats.recording;
                     g.last_publish = Some(Instant::now());
                     if was_empty {
                         g.generation += 1;

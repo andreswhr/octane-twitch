@@ -77,6 +77,9 @@ impl App {
                 self.prefs.button_style = self.prefs.button_style.step(if k == Key::Left { -1 } else { 1 });
                 self.tab_w_frozen = None;
             }
+            Set::ClockFormat if flip => {
+                self.prefs.clock_format = self.prefs.clock_format.step(if k == Key::Left { -1 } else { 1 });
+            }
             Set::Quality if k == Key::Ok => {
                 self.prefs.remembered_quality = None;
                 self.qpick = None;
@@ -193,6 +196,18 @@ impl App {
                     tr("Button Style"),
                     tr("Text").into(),
                     tr("Buttons and top tabs show text labels, as in Twitch's TV app.").into(),
+                ),
+            },
+            Set::ClockFormat => match self.prefs.clock_format {
+                ot_core::prefs::ClockFormat::H24 => (
+                    tr("Clock"),
+                    tr("24-hour").into(),
+                    tr("Show the time in 24-hour format (13:07).").into(),
+                ),
+                ot_core::prefs::ClockFormat::H12 => (
+                    tr("Clock"),
+                    tr("12-hour").into(),
+                    tr("Show the time in 12-hour format (1:07 PM).").into(),
                 ),
             },
             Set::Quality => match self.prefs.remembered_quality {

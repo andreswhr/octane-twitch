@@ -8,7 +8,7 @@
 //! messages fading, and each kind of emote as a picture, as its word or left out.
 
 use crate::chatlayout::{self, ChatLayout, Flow, Rect};
-use crate::prefs::{ChatBackground, ChatEmotesMode, EmoteDisplay, Prefs};
+use crate::prefs::{ChatBackground, ChatEmotesMode, ClockFormat, EmoteDisplay, Prefs};
 use crate::ui::gfx::{alpha, rgba, Color, Gfx};
 use crate::ui::images::Images;
 use crate::ui::text::{Text, Weight};
@@ -472,6 +472,7 @@ pub struct Look {
     pub over: bool,
     pub background: ChatBackground,
     pub times: bool,
+    pub clock_format: ClockFormat,
     pub avatars: bool,
     pub fade_s: u16,
     /// How each kind of emote shows: Twitch's, the channel's, other channels', word emotes.
@@ -492,6 +493,7 @@ impl Look {
             over: p.chat_over,
             background: p.chat_background,
             times: p.chat_times,
+            clock_format: p.clock_format,
             avatars: p.chat_avatars,
             fade_s: p.chat_fade_secs,
             shows,
@@ -525,6 +527,7 @@ struct LayoutKey {
     px: i32,
     one_line: bool,
     times: bool,
+    clock_format: ClockFormat,
     avatars: bool,
     shows: [EmoteDisplay; 4],
 }
@@ -566,8 +569,8 @@ fn kind_at(k: EmoteKind) -> usize {
     }
 }
 
-/// A time as the TV's clock shows it, HH:MM (bolli core/time.ts localClock).
-pub fn local_hm(ms: u64) -> String {
+/// A time as the TV's clock shows it (bolli core/time.ts localClock), in the chosen 24h or 12h format.
+pub fn local_hm(ms: u64, fmt: ClockFormat) -> String {
     let secs = (ms / 1000) as i64;
     #[cfg(unix)]
     {
@@ -585,11 +588,11 @@ pub fn local_hm(ms: u64) -> String {
             let t = secs as isize;
             let mut tm = std::mem::zeroed::<Tm>();
             if !localtime_r(&t, &mut tm).is_null() {
-                return format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+                return fmt.format(tm.tm_hour.max(0) as u32, tm.tm_min.max(0) as u32);
             }
         }
     }
-    format!("{:02}:{:02}", (secs / 3600) % 24, (secs / 60) % 60)
+    fmt.format(((secs / 3600) % 24) as u32, ((secs / 60) % 60) as u32)
 }
 
 /// The start of the TV's day (local midnight) of a time, ms (bolli history.ts dayOf).
@@ -702,7 +705,7 @@ impl ChatPanel {
         let mut said = false;
         if !line.system {
             if look.times {
-                words.push(W::Time(local_hm(line.at)));
+                words.push(W::Time(local_hm(line.at, look.clock_format)));
             }
             if look.avatars && !line.user.is_empty() {
                 words.push(W::Avatar(line.user.clone()));
@@ -868,7 +871,7 @@ impl ChatPanel {
         let m = Metrics::of(l.scale);
         let strip = look.strip();
         let max = if strip { f32::INFINITY } else { p.w - 2.0 * m.pad };
-        let key = LayoutKey { width: max.min(1e6) as i32, px: m.px, one_line: strip, times: look.times, avatars: look.avatars, shows: look.shows };
+        let key = LayoutKey { width: max.min(1e6) as i32, px: m.px, one_line: strip, times: look.times, clock_format: look.clock_format, avatars: look.avatars, shows: look.shows };
         if self.key != Some(key) {
             self.key = Some(key);
             for s in self.shown.iter_mut() {

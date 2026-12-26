@@ -37,8 +37,9 @@ impl Default for Config {
             platform: "lg_web_tv".into(),
             user_agent: "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0 Safari/537.36 WebAppManager".into(),
             main_player_type: "popout".into(),
-            // Measured 2026-11-27 (tools/ad_sweep.py): only these came without the preroll, at 360p,
-            // plus fallback ways from bolli-twitch for regions where those carry ads too.
+            // Measured 2026-12-26 (Spain, guest): Twitch now serves stitched ads on every way at once
+            // (all 44 v1 player_type/platform pairs and usher v2). Kept in order for regions where a way
+            // still comes clean; when none does, LiveSession falls back to the broadcast's live recording.
             backup: vec![
                 Way { player_type: "picture-by-picture".into(), platform: "lg_web_tv".into() },
                 Way { player_type: "picture-by-picture".into(), platform: "android".into() },

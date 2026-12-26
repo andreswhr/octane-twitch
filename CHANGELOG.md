@@ -2,6 +2,15 @@
 
 Each release's ipk is attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.7.1]
+
+- Ad breaks when every live path carries ads: falls back to the broadcast's live recording in the same quality instead
+  of pausing the picture until the break ends (channels without an active recording keep the commercial break card and
+  countdown). Tested on webOS 10.3 with real prerolls, simulated mid-rolls and 1440p HEVC step-down; live mid-roll on
+  TV and Android TV (ExoPlayer) playback are pending verification.
+- Clock setting (Settings › Clock): choose 24-hour (13:07, default) or 12-hour (1:07 PM) format for the menu bar,
+  player overlay and chat timestamps.
+
 ## [0.7.0]
 
 - Android TV / Google TV port (`ot-android` + `android/`): plays live streams, past broadcasts and clips through the

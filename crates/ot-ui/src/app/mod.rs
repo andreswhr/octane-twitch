@@ -167,6 +167,7 @@ enum Set {
     Accent,
     Language,
     ButtonStyle,
+    ClockFormat,
     Mature,
     Quality,
     AdsNotice,
@@ -185,12 +186,13 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 22] = [
+const SETTINGS: [Set; 23] = [
     Set::Profile,
     Set::StartPage,
     Set::Accent,
     Set::Language,
     Set::ButtonStyle,
+    Set::ClockFormat,
     Set::WatchHistory,
     Set::ClearHistory,
     Set::Mature,
@@ -1405,8 +1407,8 @@ fn ease(x: f32) -> f32 {
     1.0 - (1.0 - x).powi(3)
 }
 
-/// Local 24-hour clock `HH:MM` (reads TV timezone via glibc `localtime_r` on webOS).
-fn local_clock() -> String {
+/// Local clock in the user's chosen format (reads TV timezone via glibc `localtime_r` on webOS).
+fn local_clock(fmt: ot_core::prefs::ClockFormat) -> String {
     #[cfg(unix)]
     {
         #[repr(C)]
@@ -1424,7 +1426,7 @@ fn local_clock() -> String {
             let now = time(std::ptr::null_mut());
             let mut tm = std::mem::zeroed::<Tm>();
             if !localtime_r(&now, &mut tm).is_null() {
-                return format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+                return fmt.format(tm.tm_hour.max(0) as u32, tm.tm_min.max(0) as u32);
             }
         }
     }
@@ -1432,5 +1434,5 @@ fn local_clock() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    format!("{:02}:{:02}", (s / 3600) % 24, (s / 60) % 60)
+    fmt.format(((s / 3600) % 24) as u32, ((s / 60) % 60) as u32)
 }
