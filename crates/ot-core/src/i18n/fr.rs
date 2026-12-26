@@ -203,6 +203,7 @@ pub const FR: &[(&str, &str)] = &[
     ("OK: {0}  ·  Back: {1}", "OK : {0}  ·  Retour : {1}"),
     ("Octane couldn't read your saved sign-in. You can sign in again in Settings.", "Octane n'a pas pu lire votre session enregistrée. Reconnectez-vous dans Paramètres."),
     ("Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.", "Octane for Twitch, client Twitch sans pub pour TV LG. OK affiche les nouveautés."),
+    ("Octane for Twitch, an ad-free Twitch client for TV. OK shows what's new.", "Octane for Twitch, client Twitch sans pub pour TV. OK affiche les nouveautés."),
     ("Octane is free. If it's useful to you, you can support it with a coffee on Ko-fi.", "Octane est gratuit. S'il vous est utile, vous pouvez offrir un café sur Ko-fi."),
     ("Off", "Désactivé"),
     ("Offline", "Hors ligne"),

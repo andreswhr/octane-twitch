@@ -203,6 +203,7 @@ pub const RU: &[(&str, &str)] = &[
     ("OK: {0}  ·  Back: {1}", "OK: {0}  ·  Назад: {1}"),
     ("Octane couldn't read your saved sign-in. You can sign in again in Settings.", "Octane не удалось прочитать сохранённый вход. Вы можете войти снова в настройках."),
     ("Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.", "Octane for Twitch — клиент Twitch без рекламы для ТВ LG. OK показывает изменения."),
+    ("Octane for Twitch, an ad-free Twitch client for TV. OK shows what's new.", "Octane for Twitch — клиент Twitch без рекламы для ТВ. OK показывает изменения."),
     ("Octane is free. If it's useful to you, you can support it with a coffee on Ko-fi.", "Octane бесплатен. Если приложение вам полезно, вы можете угостить автора кофе на Ko-fi."),
     ("Off", "Выкл."),
     ("Offline", "Не в сети"),

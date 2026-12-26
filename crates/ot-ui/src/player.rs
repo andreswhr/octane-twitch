@@ -191,6 +191,9 @@ impl Player {
             Source::None => return,
         };
         self.pending.push(Cmd::Load { id, url, kind, start_s, muted: self.silent });
+        if self.paused {
+            self.pending.push(Cmd::SetPaused(true));
+        }
     }
 
     pub fn pause(&mut self) {
@@ -464,14 +467,13 @@ impl Player {
                     self.live_fatal = Some("endOfStream".into());
                 }
             }
+            Media::Refused(msg) => {
+                self.error = msg;
+                self.unload();
+                self.phase = Phase::Failed;
+            }
             Media::Failed(msg) => {
                 if self.is_vod() {
-                    if self.phase == Phase::Loading {
-                        self.error = msg;
-                        self.unload();
-                        self.phase = Phase::Failed;
-                    }
-                } else if self.phase == Phase::Loading {
                     self.error = msg;
                     self.unload();
                     self.phase = Phase::Failed;

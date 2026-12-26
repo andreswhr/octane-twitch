@@ -17,6 +17,8 @@ object Native {
 
     external fun onSurfaceChanged(w: Int, h: Int)
     external fun onDrawFrame()
+    external fun onBackgroundTick()
+    external fun onSetMuted(muted: Boolean)
     external fun onDestroy()
 
     external fun onKey(code: Int, down: Boolean): Boolean

@@ -18,6 +18,8 @@ jobs:
         run: cargo test -p ot-core
       - name: Build the CLI
         run: cargo build -p otctl
+      - name: Check Android crate
+        run: cargo check -p ot-android
 
   ipk:
     # The cross-build links through .cmd wrappers (tools/zig-cc-armv7.cmd), so it runs on Windows.

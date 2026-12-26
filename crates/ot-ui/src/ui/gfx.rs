@@ -1004,7 +1004,7 @@ impl Gfx {
         self.scale = (self.surf_w as f32 / W).min(self.surf_h as f32 / H);
     }
 
-    pub fn discard_without_delete(mut self) {
+    pub fn discard_gl_in_place(&mut self) {
         self.vbo = 0;
         for pr in &mut self.progs {
             pr.prog = 0;
@@ -1021,6 +1021,10 @@ impl Gfx {
         for (_, t) in self.shadows.drain() {
             t.discard_without_delete();
         }
+    }
+
+    pub fn discard_without_delete(mut self) {
+        self.discard_gl_in_place();
     }
 }
 

@@ -154,10 +154,30 @@ pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onDrawFrame
 }
 
 #[no_mangle]
+pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onBackgroundTick(_env: JNIEnv, _class: JClass) {
+    let mut guard = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(rt) = guard.as_mut() {
+        let _ = rt.shell.frame(&mut rt.plat);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onSetMuted(
+    _env: JNIEnv,
+    _class: JClass,
+    muted: jboolean,
+) {
+    let mut guard = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(rt) = guard.as_mut() {
+        rt.shell.set_silent(muted != 0);
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onDestroy(_env: JNIEnv, _class: JClass) {
     let mut guard = RUNTIME.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut rt) = guard.take() {
-        rt.shell.stop(&mut rt.plat);
+        rt.shell.destroy_without_gl(&mut rt.plat);
     }
 }
 

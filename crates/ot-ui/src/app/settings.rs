@@ -281,7 +281,11 @@ impl App {
                 } else {
                     env!("CARGO_PKG_VERSION").into()
                 },
-                tr("Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.").into(),
+                if self.caps.self_update {
+                    tr("Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.").into()
+                } else {
+                    tr("Octane for Twitch, an ad-free Twitch client for TV. OK shows what's new.").into()
+                },
             ),
         }
     }

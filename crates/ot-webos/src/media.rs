@@ -7,7 +7,6 @@ use crate::log;
 use crate::luna::Luna;
 use ot_ui::platform::{Event, Installer, LoadId, Media, Source};
 use std::sync::mpsc::Receiver;
-#[cfg(feature = "debug-log")]
 use std::time::Instant;
 
 const TAG_OTHER: u64 = 1;
@@ -36,7 +35,9 @@ pub struct WebosMedia {
     load_id: LoadId,
     sub_tok: Option<std::ffi::c_ulong>,
     is_vod: bool,
+    vod_playing: bool,
     start_s: f64,
+    init_seek_wait: Option<Instant>,
     muted: bool,
     paused: bool,
     awake: bool,
@@ -57,7 +58,9 @@ impl WebosMedia {
             load_id: LoadId(0),
             sub_tok: None,
             is_vod: false,
+            vod_playing: false,
             start_s: 0.0,
+            init_seek_wait: None,
             muted: false,
             paused: false,
             awake: false,
@@ -125,7 +128,9 @@ impl WebosMedia {
             Source::File { url, start_s } => (url, false, true, start_s),
         };
         self.is_vod = is_vod;
+        self.vod_playing = false;
         self.start_s = start_s;
+        self.init_seek_wait = None;
         let seq = id.0 & (TAG_SEQ_MASK as u32);
         #[cfg(feature = "debug-log")]
         log(&format!("player: load seq={seq} hls={hls}"));
@@ -143,6 +148,8 @@ impl WebosMedia {
 
     pub fn unload(&mut self) {
         self.load_id = LoadId(0);
+        self.vod_playing = false;
+        self.init_seek_wait = None;
         self.plane = None;
         self.video_info = None;
         if let Some(mid) = self.media_id.take() {
@@ -190,6 +197,7 @@ impl WebosMedia {
                                 self.simple("play");
                             }
                             if self.is_vod && self.start_s > 0.0 {
+                                self.init_seek_wait = Some(Instant::now());
                                 let _ = self.luna.call("luna://com.webos.media/seek", &format!(r#"{{"mediaId":"{mid}","position":{}}}"#, (self.start_s * 1000.0) as u64), TAG_OTHER);
                             }
                             if self.paused {
@@ -203,7 +211,7 @@ impl WebosMedia {
                         None => {
                             log(&format!("player: load refused: {}", sanitize_luna_log(&payload)));
                             if seq != 0 && seq == self.load_id.0 {
-                                out.push(Event::Media(LoadId(seq), Media::Failed("This video could not be played.".into())));
+                                out.push(Event::Media(LoadId(seq), Media::Refused("This video could not be played.".into())));
                             }
                         }
                     }
@@ -256,9 +264,15 @@ impl WebosMedia {
                         }
                     }
                     if v.get("playing").is_some() {
+                        if self.is_vod {
+                            self.vod_playing = true;
+                        }
                         out.push(Event::Media(id, Media::Playing));
                     }
                     if self.paused && (v.get("loadCompleted").is_some() || v.get("paused").is_some()) {
+                        if self.is_vod {
+                            self.vod_playing = true;
+                        }
                         out.push(Event::Media(id, Media::Paused));
                     }
                     if v.get("bufferingStart").is_some() {
@@ -275,9 +289,15 @@ impl WebosMedia {
                             log(&format!("player: video pipeline stopped: {}", sanitize_luna_log(&payload)));
                         }
                         if payload.contains("seekDone") {
+                            self.init_seek_wait = None;
                             out.push(Event::Media(id, Media::SeekDone));
                         }
-                        let pos = ot_core::watchdog::parse_json_num(&payload, "\"currentTime\":").map(|ms| ms / 1000.0);
+                        let mask_pos = self.init_seek_wait.is_some_and(|t| t.elapsed().as_secs() < 8);
+                        let pos = if mask_pos {
+                            None
+                        } else {
+                            ot_core::watchdog::parse_json_num(&payload, "\"currentTime\":").map(|ms| ms / 1000.0)
+                        };
                         let dur = ot_core::watchdog::parse_json_num(&payload, "\"duration\":").filter(|&d| d > 0.0).map(|ms| ms / 1000.0);
                         if pos.is_some() || dur.is_some() {
                             out.push(Event::Media(id, Media::Clock { position_s: pos.unwrap_or(f64::NAN), duration_s: dur }));
@@ -285,7 +305,7 @@ impl WebosMedia {
                         if payload.contains("endOfStream") {
                             out.push(Event::Media(id, Media::Ended));
                         }
-                        if payload.contains("errorText") && !payload.contains("\"No Error\"") {
+                        if payload.contains("errorText") && !payload.contains("\"No Error\"") && !self.vod_playing {
                             log(&format!("player: video error: {}", sanitize_luna_log(&payload).chars().take(300).collect::<String>()));
                             out.push(Event::Media(id, Media::Failed("This video could not be played.".into())));
                         }

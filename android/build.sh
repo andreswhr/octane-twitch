@@ -10,6 +10,8 @@ cd "$(dirname "$0")"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/29.0.14206865}"
 rm -rf app/src/main/jniLibs
+ROOT_DIR="$(cd .. && pwd)"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home/user --remap-path-prefix=$ROOT_DIR=/src"
 cargo ndk -t "${ABI:-armeabi-v7a}" -P 23 -o app/src/main/jniLibs build --release -p ot-android
 if [ "${RELEASE:-0}" = "1" ]; then
     gradle --console=plain assembleRelease

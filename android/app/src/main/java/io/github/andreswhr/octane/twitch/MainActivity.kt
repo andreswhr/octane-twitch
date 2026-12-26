@@ -7,6 +7,7 @@ package io.github.andreswhr.octane.twitch
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,14 +19,21 @@ import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -55,11 +63,13 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var video: SurfaceView
     private lateinit var glView: GLSurfaceView
+    private lateinit var imeInput: EditText
     private var player: ExoPlayer? = null
     private var activeLoadId = 0
     private var activeKind = 0
     private var lastVideoRect = intArrayOf(0, 0, 1920, 1080)
     private var currentFps = 0f
+    private var imeGuard = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -73,14 +83,58 @@ class MainActivity : Activity() {
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
+        // Hidden 1x1 EditText so Android TV's soft keyboard (IME) can attach when chat compose opens.
+        imeInput = EditText(this).apply {
+            alpha = 0f
+            isFocusable = false
+            isFocusableInTouchMode = false
+            inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    Native.onKey(KeyEvent.KEYCODE_ENTER, true)
+                    Native.onKey(KeyEvent.KEYCODE_ENTER, false)
+                    true
+                } else {
+                    false
+                }
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (imeGuard) return
+                    if (count > 0 && s != null) {
+                        val added = s.subSequence(start, start + count).toString()
+                        if (added.isNotEmpty()) Native.onText(added)
+                    } else if (before > 0 && count == 0) {
+                        Native.onKey(KeyEvent.KEYCODE_BACK, true)
+                        Native.onKey(KeyEvent.KEYCODE_BACK, false)
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {
+                    if (imeGuard || s == null || s.isEmpty()) return
+                    imeGuard = true
+                    s.clear()
+                    imeGuard = false
+                }
+            })
+        }
         root = FrameLayout(this)
         root.addView(video, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(glView, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(imeInput, FrameLayout.LayoutParams(1, 1))
         setContentView(root)
+    }
+
+    override fun onNewIntent(newIntent: Intent) {
+        super.onNewIntent(newIntent)
+        setIntent(newIntent)
+        Native.onSetMuted(newIntent.getBooleanExtra("mute", false))
     }
 
     override fun onStart() {
         super.onStart()
+        main.removeCallbacks(bgTick)
         Native.onVisible(true)
         glView.onResume()
     }
@@ -90,14 +144,19 @@ class MainActivity : Activity() {
         glView.onPause()
         main.removeCallbacks(clockTick)
         releasePlayer()
+        // Process Visible(false) immediately off the paused GL thread so proxy, watch-time and resume.json stop/save.
+        Native.onBackgroundTick()
+        main.removeCallbacks(bgTick)
+        main.postDelayed(bgTick, BG_TICK_MS)
         super.onStop()
     }
 
     override fun onDestroy() {
-        if (isFinishing) {
-            releasePlayer()
-            Native.onDestroy()
-        }
+        main.removeCallbacks(bgTick)
+        main.removeCallbacks(clockTick)
+        releasePlayer()
+        // Always tear down Runtime so a recreated Activity never keeps a stale Activity GlobalRef.
+        Native.onDestroy()
         super.onDestroy()
     }
 
@@ -131,6 +190,13 @@ class MainActivity : Activity() {
         return obj.toString()
     }
 
+    private val bgTick = object : Runnable {
+        override fun run() {
+            Native.onBackgroundTick()
+            main.postDelayed(this, BG_TICK_MS)
+        }
+    }
+
     private val renderer = object : GLSurfaceView.Renderer {
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
             val dataDir = File(filesDir, "data").apply { mkdirs() }.absolutePath
@@ -161,6 +227,7 @@ class MainActivity : Activity() {
             currentFps = 0f
             val exo = ensurePlayer()
             exo.volume = if (muted) 0f else 1f
+            Log.i(TAG, "load id=$loadId kind=$kind muted=$muted")
             val item = MediaItem.fromUri(Uri.parse(url))
             if (kind == 0 || kind == 1) {
                 val src = HlsMediaSource.Factory(DefaultHttpDataSource.Factory()).createMediaSource(item)
@@ -223,9 +290,15 @@ class MainActivity : Activity() {
         main.post {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@post
             if (open) {
-                imm.showSoftInput(glView, InputMethodManager.SHOW_IMPLICIT)
+                imeInput.isFocusable = true
+                imeInput.isFocusableInTouchMode = true
+                imeInput.requestFocus()
+                imm.showSoftInput(imeInput, InputMethodManager.SHOW_IMPLICIT)
             } else {
-                imm.hideSoftInputFromWindow(glView.windowToken, 0)
+                imm.hideSoftInputFromWindow(imeInput.windowToken, 0)
+                imeInput.clearFocus()
+                imeInput.isFocusable = false
+                imeInput.isFocusableInTouchMode = false
             }
         }
     }
@@ -308,7 +381,14 @@ class MainActivity : Activity() {
         val buffers = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, CUSHION_MS, CUSHION_MS)
             .build()
-        val exo = ExoPlayer.Builder(this).setLoadControl(buffers).build()
+        val audioAttrs = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        val exo = ExoPlayer.Builder(this)
+            .setLoadControl(buffers)
+            .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ true)
+            .build()
         exo.setVideoSurfaceView(video)
         exo.addAnalyticsListener(analytics)
         player = exo
@@ -327,7 +407,7 @@ class MainActivity : Activity() {
             if (id != 0 && exo.playbackState == Player.STATE_READY) {
                 val posS = exo.currentPosition / 1000.0
                 val rawDur = exo.duration
-                val durS = if (activeKind != 0 && rawDur > 0 && rawDur != androidx.media3.common.C.TIME_UNSET) {
+                val durS = if (activeKind != 0 && rawDur > 0 && rawDur != C.TIME_UNSET) {
                     rawDur / 1000.0
                 } else {
                     -1.0
@@ -341,6 +421,10 @@ class MainActivity : Activity() {
     private val analytics = object : AnalyticsListener {
         override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, name: String, initializedAt: Long, tookMs: Long) {
             Log.i(TAG, "decoder: $name")
+        }
+
+        override fun onAudioDecoderInitialized(t: AnalyticsListener.EventTime, name: String, initializedAt: Long, tookMs: Long) {
+            Log.i(TAG, "audio decoder: $name")
         }
 
         override fun onVideoInputFormatChanged(t: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) {
@@ -390,6 +474,7 @@ class MainActivity : Activity() {
     private companion object {
         const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
         const val CLOCK_MS = 250L
+        const val BG_TICK_MS = 500L
         const val CUSHION_MS = 5_000
     }
 }

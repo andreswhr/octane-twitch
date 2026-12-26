@@ -78,6 +78,8 @@ pub enum Media {
     Size { w: u32, h: u32, fps: f32 },
     SeekDone,
     Ended,
+    /// Load itself was refused before playback could start (both live and recording fail immediately).
+    Refused(String),
     /// Live: the watchdog decides whether to load again. A recording: it failed.
     Failed(String),
 }

@@ -158,6 +158,18 @@ cargo test -p ot-core
 
 `tools/build-tv.sh` builds `out/octane-twitch-arm`, `out/otctl-arm`, and the `.ipk` package in `out/ipk/`. `CARGO_TARGET_DIR` is optional; on Windows, setting it to an ASCII-only path helps if the user directory contains accented or non-ASCII characters.
 
+### Building for Android TV
+
+Needs JDK 17+, Gradle 9, `cargo-ndk`, the Rust target `armv7-linux-androideabi` (or `aarch64-linux-android` with `ABI=arm64-v8a`), and the Android SDK/NDK in `$ANDROID_HOME`:
+
+```sh
+sh android/build.sh
+# Signed release APK (keystore kept outside the repo):
+OCTANE_KEYSTORE=/path/to/release.jks OCTANE_KEYSTORE_PASS=... OCTANE_KEY_ALIAS=... OCTANE_KEY_PASS=... RELEASE=1 sh android/build.sh
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/` or `release/`.
+
 ### Project layout
 
 ```text
@@ -217,3 +229,5 @@ Credits and references:
 - [Stremio Origin](https://github.com/stremio-origin/webos) — visual style, native GLES2 UI renderer reference, and shared i18n glossary terms (GPL-3.0)
 - [Twemoji](https://github.com/jdecked/twemoji) — emoji graphics shown in chat (CC-BY 4.0)
 - [Inter](https://github.com/rsms/inter) — bundled UI font (SIL Open Font License 1.1, [crates/ot-webos/pkg/LICENSE-Inter.txt](crates/ot-webos/pkg/LICENSE-Inter.txt))
+- [fontdue](https://github.com/mooman219/fontdue) — Rust font rasterizer used on Android TV (MIT / Apache-2.0 / Zlib)
+- [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media) — hardware HLS and MP4 playback on Android TV (Apache-2.0)

@@ -202,6 +202,7 @@ pub(super) static ES_ES: &[(&str, &str)] = &[
     ("OK: {0}  ·  Back: {1}", "OK: {0}  ·  Atrás: {1}"),
     ("Octane couldn't read your saved sign-in. You can sign in again in Settings.", "Octane no pudo leer tu sesión guardada. Puedes volver a iniciar sesión en Ajustes."),
     ("Octane for Twitch, an ad-free Twitch client for LG TVs. OK shows what's new.", "Octane for Twitch, cliente de Twitch sin anuncios para televisores LG. OK muestra las novedades."),
+    ("Octane for Twitch, an ad-free Twitch client for TV. OK shows what's new.", "Octane for Twitch, cliente de Twitch sin anuncios para TV. OK muestra las novedades."),
     ("Octane is free. If it's useful to you, you can support it with a coffee on Ko-fi.", "Octane es gratis. Si te resulta útil, puedes invitar a un café en Ko-fi."),
     ("Off", "Desactivado"),
     ("Offline", "Desconectado"),

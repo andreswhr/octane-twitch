@@ -425,6 +425,20 @@ impl Shell {
         self.player.flush(p);
     }
 
+    /// Updates mute state (used when Android relaunches the singleTask activity with a new intent).
+    pub fn set_silent(&mut self, silent: bool) {
+        self.player.silent = silent;
+    }
+
+    /// Stops playback and discards GL handles without calling `glDelete*` (for destruction off the GL thread).
+    pub fn destroy_without_gl(&mut self, p: &mut dyn Platform) {
+        self.stop(p);
+        self.app.discard_gl();
+        self.text.discard_gl();
+        self.images.discard_gl();
+        self.gfx.discard_gl_in_place();
+    }
+
     /// Recreates all GLES2 objects after an EGL context loss without calling `glDelete*` on dead IDs.
     fn rebuild_gl(&mut self) -> anyhow::Result<()> {
         log("gl: rebuilding after context loss");
