@@ -1,0 +1,19 @@
+[package]
+name = "ot-android"
+description = "Android TV native bridge: JNI, EGL/GLES2 Shell, ExoPlayer media events, and Rust font rasterizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+ot-core = { path = "../ot-core" }
+ot-ui = { path = "../ot-ui" }
+jni = "0.21"
+fontdue = "0.9"

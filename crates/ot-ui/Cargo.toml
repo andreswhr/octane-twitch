@@ -1,0 +1,21 @@
+[package]
+name = "ot-ui"
+description = "Shared GLES2 UI, screens, chat, catalog worker, and playback state machine for Octane for Twitch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+say-hook = []
+test-hooks = []
+debug-log = []
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ot-core = { path = "../ot-core" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+qrcodegen = "1.8"

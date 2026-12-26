@@ -345,6 +345,7 @@ pub(super) static ES_ES: &[(&str, &str)] = &[
     ("Version", "Versión"),
     ("Version {0} is available: see Settings › Updates.", "Versión {0} disponible: mira en Ajustes › Actualizaciones."),
     ("Version {0} is out. OK installs it through the Homebrew Channel; it asks first.", "Ha salido la versión {0}. OK la instala mediante Homebrew Channel; pregunta antes."),
+    ("Version {0} is out: install it from the GitHub Releases page.", "Ha salido la versión {0}: instálala desde GitHub Releases."),
     ("Version {0} is out: install it from the Homebrew Channel or the GitHub Releases page.", "Ha salido la versión {0}: instálala desde Homebrew Channel o desde GitHub Releases."),
     ("Very small", "Muy pequeño"),
     ("Violet", "Violeta"),

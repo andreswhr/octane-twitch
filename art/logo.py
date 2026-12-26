@@ -33,9 +33,9 @@ def png(size, bg, radius=0.0):
 if __name__ == "__main__":
     import os
     here = os.path.dirname(os.path.abspath(__file__))
-    pkg = os.path.join(here, "..", "crates", "ot-app", "pkg")
+    pkg = os.path.join(here, "..", "crates", "ot-webos", "pkg")
     open(os.path.join(here, "octane.svg"), "w").write(svg(BG))
     png(1024, BG).save(os.path.join(here, "octane-1024.png"))
     png(80, BG).save(os.path.join(pkg, "icon.png"))
     png(130, BG).save(os.path.join(pkg, "largeIcon.png"))
-    png(96, BG, radius=0.22).save(os.path.join(here, "..", "crates", "ot-app", "src", "ui", "logo-menu.png"))  # the menu's brand mark
+    png(96, BG, radius=0.22).save(os.path.join(here, "..", "crates", "ot-ui", "src", "ui", "logo-menu.png"))  # the menu's brand mark

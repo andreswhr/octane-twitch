@@ -1,0 +1,26 @@
+[package]
+name = "ot-webos"
+description = "The webOS app: SDL2/GLES2 window, exported video plane, Luna Service media and Homebrew Channel updates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "octane-twitch"
+path = "src/main.rs"
+
+[features]
+# Test hook: the {"say":"<line>"} launch parameter posts a chat line with the signed-in account.
+say-hook = ["ot-ui/say-hook"]
+# Test hooks: scripted remote keys, proxy/catalog fault injection, fake stalls, and one-run overrides.
+test-hooks = ["ot-ui/test-hooks"]
+# Debug build: verbose scrubbed com.webos.media event logging and read-only /debug/log + /debug/status on 127.0.0.1.
+debug-log = ["ot-ui/debug-log"]
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+ot-core = { path = "../ot-core" }
+ot-ui = { path = "../ot-ui" }

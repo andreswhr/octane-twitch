@@ -1,0 +1,360 @@
+//! Updates (no bolli counterpart: Twitch's TV app is updated by the TV's store). Settings › Updates looks for the
+//! newest release's manifest (ot_core::update) and, when the Homebrew Channel's service answers, installs it
+//! through that service after asking; the TV's installer closes the app as it installs, so the confirm box says it
+//! must be opened again. After an update, the first run shows that version's notes from CHANGELOG.md once, with a
+//! line about Ko-fi.
+
+use super::*;
+use ot_core::update::{self as upd, Release, State};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// This version's notes, from the CHANGELOG built in.
+const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
+pub(super) const KOFI: &str = "https://ko-fi.com/andreswhr";
+
+#[derive(Default)]
+pub(super) struct Upd {
+    state: State,
+    /// The manifest asked (a test hook may point it elsewhere).
+    pub(super) manifest_url: String,
+    checking: bool,
+    /// The check was the daily one at start (its news is a toast, not the Settings row).
+    quiet: bool,
+    latest: Option<Release>,
+    error: bool,
+    /// A check answered (Up to date is said only then).
+    checked: bool,
+    /// The day of a daily look under way (kept in the state only once it answers).
+    day: u64,
+    /// The Homebrew Channel's service answered (None: not asked yet, or no answer yet).
+    hb: Option<bool>,
+    want_check: bool,
+    want_install: Option<Release>,
+    pub(super) installing: bool,
+    pub(super) progress: Option<f32>,
+    /// What's new: the points, the first one in view, and the screen it covers.
+    pub(super) news: Vec<String>,
+    pub(super) news_top: usize,
+    pub(super) news_more: std::cell::Cell<bool>,
+    pub(super) news_back: Option<Screen>,
+    pub(super) kofi_qr: Option<qrcodegen::QrCode>,
+    /// The notes due at start, opened over the start page on the first tick.
+    pub(super) pending: Option<Vec<String>>,
+}
+
+impl App {
+    /// Test hook: the manifest asked instead of the newest release's.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_manifest_url(&mut self, url: &str) {
+        self.upd.manifest_url = url.into();
+    }
+
+    /// At start: the notes, once, after an update (not when a launch parameter opens something), and the daily look
+    /// for a newer version.
+    pub fn update_start(&mut self, catalog: &Catalog, opens_something: bool) {
+        // (anything a version before update.json kept: a setting, the account, history, positions, searches, favorites)
+        let had_data = [crate::prefs::FILE_NAME, "token.json", "history.json", "resume.json", "recent.json", "favorites.json"]
+            .iter()
+            .any(|f| self.data_dir.join(f).exists());
+        let loaded = State::load(&self.data_dir);
+        let notes = upd::notes(CHANGELOG, VERSION);
+        let due = upd::notes_due(loaded.as_ref(), had_data, VERSION, &notes);
+        self.upd.state = loaded.unwrap_or_default();
+        if self.upd.manifest_url.is_empty() {
+            self.upd.manifest_url = upd::MANIFEST_URL.into();
+        }
+        if self.upd.state.last_seen.as_deref() != Some(VERSION) {
+            if due && !opens_something {
+                self.upd.pending = Some(notes);
+            }
+            // (a fresh install, or the notes passed over for a direct launch: they are not owed later)
+            self.upd.state.last_seen = Some(VERSION.into());
+        }
+        let today = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86_400).unwrap_or(0);
+        if today != self.upd.state.checked_day {
+            self.upd.day = today;
+            self.upd.quiet = true;
+            self.check_update(catalog);
+        }
+        let _ = self.upd.state.save(&self.data_dir);
+    }
+
+    /// The notes of this version over the screen (Settings › Version's OK, and after an update).
+    pub(super) fn open_news(&mut self, notes: Vec<String>) {
+        if notes.is_empty() {
+            return;
+        }
+        self.upd.news = notes;
+        self.upd.news_top = 0;
+        if self.upd.kofi_qr.is_none() {
+            self.upd.kofi_qr = qrcodegen::QrCode::encode_text(KOFI, qrcodegen::QrCodeEcc::Medium).ok();
+        }
+        if self.screen != Screen::News {
+            self.upd.news_back = Some(self.screen);
+        }
+        self.screen = Screen::News;
+    }
+
+    pub(super) fn open_this_news(&mut self) {
+        self.open_news(upd::notes(CHANGELOG, VERSION));
+    }
+
+    pub(super) fn news_key(&mut self, k: Key) {
+        match k {
+            Key::Down if self.upd.news_more.get() => self.upd.news_top += 1,
+            Key::Up => self.upd.news_top = self.upd.news_top.saturating_sub(1),
+            Key::Ok | Key::Back => self.screen = self.upd.news_back.take().unwrap_or(Screen::Home),
+            _ => {}
+        }
+    }
+
+    /// Asks for the newest manifest and whether the platform's installer is there to install it.
+    pub(super) fn check_update(&mut self, catalog: &Catalog) {
+        if self.upd.checking || self.upd.installing {
+            return;
+        }
+        self.upd.checking = true;
+        self.upd.error = false;
+        catalog.ask(Ask::Update(self.upd.manifest_url.clone()));
+        if !self.caps.self_update {
+            self.upd.hb = Some(false);
+        } else if self.upd.hb != Some(true) {
+            self.upd.hb = None;
+            self.upd.want_check = true;
+        }
+    }
+
+    pub(super) fn on_update(&mut self, r: Result<Release, String>) {
+        self.upd.checking = false;
+        let quiet = std::mem::take(&mut self.upd.quiet);
+        match r {
+            Ok(rel) => {
+                crate::log(&format!("update: latest {}", rel.version));
+                self.upd.checked = true;
+                if quiet {
+                    self.upd.state.checked_day = self.upd.day;
+                    let _ = self.upd.state.save(&self.data_dir);
+                }
+                let newer = upd::is_newer(&rel.version, VERSION);
+                if newer && quiet {
+                    self.toast(&trf("Version {0} is available: see Settings › Updates.", &[&rel.version]));
+                }
+                self.upd.latest = newer.then_some(rel);
+            }
+            Err(e) => {
+                crate::log(&format!("update: check failed: {e}"));
+                self.upd.error = !quiet;
+            }
+        }
+    }
+
+    /// System locale reported by the platform.
+    pub fn on_locale(&mut self, loc: &str) {
+        crate::log(&format!("locale: {loc}"));
+        self.sys_lang = i18n::from_locale(loc);
+        self.apply_lang();
+    }
+
+    /// Installer events reported by the platform (Homebrew Channel on webOS).
+    pub fn on_installer(&mut self, ev: Installer) {
+        match ev {
+            Installer::Available(ok) => {
+                self.upd.hb = Some(ok);
+            }
+            Installer::Progress { text, share } => {
+                if !self.upd.installing {
+                    return;
+                }
+                if let Some(p) = share {
+                    self.upd.progress = Some(p.clamp(0.0, 1.0));
+                }
+                self.prompt.lines = vec![(text, false)];
+            }
+            Installer::Done => {
+                if !self.upd.installing {
+                    return;
+                }
+                self.upd.installing = false;
+                self.upd.progress = Some(1.0);
+                self.prompt.lines = vec![(tr("Installed. Open Octane for Twitch again from your TV's apps.").into(), false)];
+            }
+            Installer::Failed(why) => {
+                if !self.upd.installing {
+                    return;
+                }
+                self.upd.installing = false;
+                self.upd.progress = None;
+                self.prompt = Prompt {
+                    title: tr("Update failed").into(),
+                    lines: vec![(why, false), (tr("Nothing was changed; the version you have keeps working.").into(), false)],
+                    buttons: vec![(tr("OK").into(), Act::ToSettings)],
+                    focus: 0,
+                    no_art: true,
+                };
+            }
+        }
+    }
+
+    /// Flushes queued installer requests to the platform.
+    pub(super) fn update_tick(&mut self, p: &mut dyn Platform) {
+        if std::mem::take(&mut self.upd.want_check) {
+            p.check_installer();
+        }
+        if let Some(rel) = self.upd.want_install.take() {
+            crate::log(&format!("update: installing {}", rel.version));
+            match p.install(&rel) {
+                Ok(()) => {
+                    self.upd.installing = true;
+                    self.upd.progress = Some(0.0);
+                    self.enter_prompt(Prompt {
+                        title: trf("Updating to version {0}", &[&rel.version]),
+                        lines: vec![(tr("Starting…").into(), false)],
+                        buttons: Vec::new(),
+                        focus: 0,
+                        no_art: true,
+                    });
+                }
+                Err(e) => {
+                    crate::log(&format!("update: install call: {e}"));
+                    self.show_prompt(tr("Update failed"), tr("The Homebrew Channel could not be reached."), vec![(tr("OK").into(), Act::ToSettings)]);
+                    self.prompt.no_art = true;
+                }
+            }
+        }
+    }
+
+    /// Back on an install's steps (one that stalls): Settings again; the Homebrew Channel may still finish it.
+    pub(super) fn leave_install(&mut self) {
+        self.upd.installing = false;
+        self.upd.progress = None;
+        self.screen = Screen::Settings;
+    }
+
+    /// Settings › Updates' OK: install what was found (asking first), else look again.
+    pub(super) fn update_ok(&mut self, catalog: &Catalog) {
+        match (&self.upd.latest, self.upd.hb) {
+            (Some(rel), Some(true)) => {
+                let v = rel.version.clone();
+                self.show_prompt(
+                    &trf("Update to version {0}?", &[&v]),
+                    tr("It downloads from GitHub and installs through the Homebrew Channel. The app closes while it installs: open it again from your TV's apps."),
+                    vec![(tr("Not now").into(), Act::ToSettings), (tr("Update").into(), Act::Update)],
+                );
+                self.prompt.no_art = true;
+            }
+            _ => self.check_update(catalog),
+        }
+    }
+
+    /// The confirm box's Update: everything is saved as it changes, so the app may close at any moment from here.
+    pub(super) fn install_update(&mut self, player: &mut Player) {
+        let Some(rel) = self.upd.latest.clone() else { return };
+        self.close_pip(player, None);
+        player.stop();
+        let _ = self.prefs.save(&self.data_dir);
+        self.upd.want_install = Some(rel);
+    }
+
+    pub(super) fn update_text(&self) -> (&'static str, String, String) {
+        let u = &self.upd;
+        let (value, line) = if u.checking {
+            (tr("Checking…").to_string(), tr("Looking for a newer version on GitHub.").to_string())
+        } else if let Some(rel) = &u.latest {
+            let line = if !self.caps.self_update {
+                trf("Version {0} is out: install it from the GitHub Releases page.", &[&rel.version])
+            } else {
+                match u.hb {
+                    Some(true) => trf("Version {0} is out. OK installs it through the Homebrew Channel; it asks first.", &[&rel.version]),
+                    _ => trf("Version {0} is out: install it from the Homebrew Channel or the GitHub Releases page.", &[&rel.version]),
+                }
+            };
+            (trf("{0} available", &[&rel.version]), line)
+        } else if u.error {
+            (String::new(), tr("GitHub could not be reached. OK tries again.").into())
+        } else if u.checked {
+            (tr("Up to date").into(), tr("This is the newest version. OK looks again.").into())
+        } else {
+            (String::new(), tr("OK looks for a newer version on GitHub.").into())
+        };
+        (tr("Updates"), value, line)
+    }
+
+    /// What's new: the version's points (Up and Down scroll), the Ko-fi line and its code, Continue.
+    pub(super) fn draw_news(&self, g: &mut Gfx, t: &mut Text) {
+        let acc = self.accent.cur;
+        self.orbs.draw(g, 0.95, &acc);
+        let (px, py, pw, ph) = (150.0, 80.0, W - 300.0, H - 160.0);
+        g.shadow(px, py + 14.0, pw, ph, 36.0, 40.0, rgba(0, 0, 0, 155));
+        glass::lglass_shell(g, px, py, pw, ph, 36.0, rgba(18, 17, 28, 215), 1.0, &acc, 0.2);
+        glass::lglass_rim(g, px, py, pw, ph, 36.0, 1.0, 0.25);
+        let tx = px + 80.0;
+        t.draw(g, &trf("What's new in {0}", &[VERSION]), tx, py + 60.0, 52, Weight::Bold, TEXT);
+        let (text_w, bottom) = (1000.0, py + ph - 150.0);
+        let mut y = py + 160.0;
+        let mut more = false;
+        for (i, p) in self.upd.news.iter().enumerate().skip(self.upd.news_top) {
+            let lines = t.wrap(p, 26, Weight::Regular, text_w - 36.0, 4);
+            let need = lines.len() as f32 * 38.0;
+            if y + need > bottom && i > self.upd.news_top {
+                more = true;
+                break;
+            }
+            g.circle(tx + 8.0, y + 18.0, 5.0, acc.acc);
+            for l in &lines {
+                t.draw(g, l, tx + 36.0, y, 26, Weight::Regular, TEXT);
+                y += 38.0;
+            }
+            y += 16.0;
+        }
+        self.upd.news_more.set(more);
+        if more || self.upd.news_top > 0 {
+            let hint = match (self.upd.news_top > 0, more) {
+                (true, true) => tr("▲ ▼  more"),
+                (true, false) => tr("▲  more"),
+                _ => tr("▼  more"),
+            };
+            t.draw(g, hint, tx + 36.0, bottom + 6.0, 22, Weight::Bold, MUTED);
+        }
+        // Continue (OK or Back)
+        let cont = tr("Continue");
+        let (bw, by) = (t.measure(cont, 27, Weight::Bold) + 64.0, py + ph - 110.0);
+        self.hit(tx, by, bw, 66.0, Hit::Prompt(0));
+        glass::lglass_accent(g, tx, by, bw, 66.0, 33.0, 1.0, &acc);
+        t.draw_centered(g, cont, tx + bw / 2.0, by + 17.0, 27, Weight::Bold, acc.fg);
+        // Ko-fi, on the right
+        let cx = px + pw - 290.0;
+        t.draw_centered(g, tr("Enjoying Octane?"), cx, py + 170.0, 30, Weight::Bold, TEXT);
+        for (i, l) in t.wrap(tr("Octane is free. If it's useful to you, you can support it with a coffee on Ko-fi."), 23, Weight::Regular, 420.0, 4).iter().enumerate() {
+            t.draw_centered(g, l, cx, py + 222.0 + i as f32 * 32.0, 23, Weight::Regular, MUTED);
+        }
+        if let Some(qr) = &self.upd.kofi_qr {
+            let n = qr.size();
+            let m = (260.0 / n as f32).floor();
+            let side = m * n as f32;
+            let (qx, qy) = (cx - side / 2.0, py + 390.0);
+            // (a quiet zone of four modules, as QR readers want)
+            let q = 4.0 * m;
+            g.shadow(qx - q, qy - q + 12.0, side + 2.0 * q, side + 2.0 * q, 20.0, 32.0, rgba(0, 0, 0, 155));
+            g.rrect(qx - q, qy - q, side + 2.0 * q, side + 2.0 * q, 20.0, 0xffffffff);
+            for yy in 0..n {
+                for xx in 0..n {
+                    if qr.get_module(xx, yy) {
+                        g.rect((qx + xx as f32 * m).round(), (qy + yy as f32 * m).round(), m, m, BG);
+                    }
+                }
+            }
+            t.draw_centered(g, "ko-fi.com/andreswhr", cx, qy + side + q + 24.0, 26, Weight::Bold, acc.acc2);
+        }
+    }
+
+    /// The progress bar under an update's steps (on the prompt screen).
+    pub(super) fn draw_update_bar(&self, g: &mut Gfx, x: f32, y: f32) {
+        let Some(p) = self.upd.progress.filter(|_| self.upd.installing) else { return };
+        let acc = self.accent.cur;
+        let w = 900.0;
+        g.rrect(x, y, w, 14.0, 7.0, rgba(255, 255, 255, 40));
+        if p > 0.0 {
+            g.rrect(x, y, (w * p).max(14.0), 14.0, 7.0, acc.acc);
+        }
+    }
+}

@@ -93,7 +93,7 @@ The README lists more launch parameters. CI runs the core tests and builds the `
 
 ### Code guidelines
 
-- **Logic that does not need the TV goes in `ot-core`**, with a test. `ot-app` cannot run its tests on a PC, so
+- **Logic that does not need the TV goes in `ot-core`**, with a test. `ot-webos` cannot run its tests on a PC, so
   parsing, decisions and state machines belong in the core.
 - **Code, comments, commit messages and interface texts are in English.**
 - **Interface texts** come from bolli-twitch or Twitch's TV app where they exist, rather than new wording.

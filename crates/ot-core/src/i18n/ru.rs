@@ -346,6 +346,7 @@ pub const RU: &[(&str, &str)] = &[
     ("Version", "Версия"),
     ("Version {0} is available: see Settings › Updates.", "Доступна версия {0}: откройте Настройки › Обновления."),
     ("Version {0} is out. OK installs it through the Homebrew Channel; it asks first.", "Вышла версия {0}. OK установит её через Homebrew Channel после подтверждения."),
+    ("Version {0} is out: install it from the GitHub Releases page.", "Вышла версия {0}: установите её со страницы GitHub Releases."),
     ("Version {0} is out: install it from the Homebrew Channel or the GitHub Releases page.", "Вышла версия {0}: установите её из Homebrew Channel или со страницы GitHub Releases."),
     ("Very small", "Очень маленький"),
     ("Violet", "Фиалковый"),

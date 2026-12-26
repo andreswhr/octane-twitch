@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The app's name and a black full-screen theme (black shows wherever neither surface draws). -->
 <resources>
-    <string name="app_name">Octane PoC</string>
+    <string name="app_name">Octane for Twitch</string>
     <style name="Player" parent="android:Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>
     </style>

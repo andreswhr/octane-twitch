@@ -463,7 +463,7 @@ pub struct FavoriteStream {
 }
 
 impl FavoriteStream {
-    /// Converts to the simpler [`LiveStream`] used elsewhere in `ot-core` / `ot-app`.
+    /// Converts to the simpler [`LiveStream`] used elsewhere in `ot-core` / `ot-ui`.
     pub fn to_live_stream(&self) -> LiveStream {
         LiveStream {
             login: self.channel.login.clone(),
