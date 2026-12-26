@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 const JOIN_SEGMENTS: usize = 3;
 /// No new segment for this long: the upstream is resolved again.
 const STALL: Duration = Duration::from_secs(12);
+/// Interval between polls of the live recording playlist (it can be thousands of lines long).
+const RECORDING_POLL: Duration = Duration::from_secs(5);
+/// Backoff after a recording lookup fails or the channel has no live recording.
+const RECORDING_RETRY: Duration = Duration::from_secs(30);
 
 /// Which segments of a fetched playlist are new. Pure: see the tests.
 ///
@@ -232,6 +236,165 @@ impl Upstream {
     }
 }
 
+/// Last-resort live recording state: polled only during a break when no live/backup way is clean.
+#[derive(Default)]
+struct Recording {
+    url: Option<String>,
+    cursor: Option<u64>,
+    next_poll: Option<Instant>,
+    retry_at: Option<Instant>,
+}
+
+impl Recording {
+    fn can_poll(&self, now: Instant) -> bool {
+        if self.retry_at.is_some_and(|t| now < t) {
+            return false;
+        }
+        if self.next_poll.is_some_and(|t| now < t) {
+            return false;
+        }
+        true
+    }
+
+    fn note_poll(&mut self, now: Instant) {
+        self.next_poll = Some(now + RECORDING_POLL);
+    }
+
+    fn note_unavailable(&mut self, now: Instant) {
+        self.url = None;
+        self.cursor = None;
+        self.next_poll = None;
+        self.retry_at = Some(now + RECORDING_RETRY);
+    }
+
+    fn leave_break(&mut self) {
+        self.cursor = None;
+        self.next_poll = None;
+    }
+
+    fn forget_url(&mut self) {
+        self.url = None;
+        self.cursor = None;
+    }
+
+    /// Fetches the recording playlist with one re-resolve when a previously cached URL fails.
+    fn fetch_playlist<R, F>(&mut self, now: Instant, mut resolve: R, mut fetch: F) -> Result<(String, String), String>
+    where
+        R: FnMut() -> Result<String, String>,
+        F: FnMut(&str) -> Result<String, String>,
+    {
+        let had_cached = self.url.is_some();
+        let url = match self.url.clone() {
+            Some(u) => u,
+            None => match resolve() {
+                Ok(u) => {
+                    self.url = Some(u.clone());
+                    u
+                }
+                Err(msg) => {
+                    self.note_unavailable(now);
+                    return Err(msg);
+                }
+            },
+        };
+        match fetch(&url) {
+            Ok(text) => Ok((url, text)),
+            Err(_) if had_cached => {
+                // Cached URL expired between breaks: resolve once more before applying the 30 s backoff.
+                self.url = None;
+                let fresh = match resolve() {
+                    Ok(u) => {
+                        self.url = Some(u.clone());
+                        u
+                    }
+                    Err(msg) => {
+                        self.note_unavailable(now);
+                        return Err(msg);
+                    }
+                };
+                match fetch(&fresh) {
+                    Ok(text) => Ok((fresh, text)),
+                    Err(e2) => {
+                        self.note_unavailable(now);
+                        Err(e2)
+                    }
+                }
+            }
+            Err(e) => {
+                self.note_unavailable(now);
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Whether this refresh should consult the live recording: only during a break with no clean segment added,
+/// and only when the backup carried an ad, the timeline is waiting, or the recording is already active.
+/// A single empty refresh from a clean backup does not trigger it.
+fn should_poll_recording(in_break: bool, clean_added: bool, backup_had_ad: bool, waiting: bool, recording_active: bool) -> bool {
+    in_break && !clean_added && (backup_had_ad || waiting || recording_active)
+}
+
+/// Pure selection of chunks from a live recording playlist for the current break.
+///
+/// - Once `cursor` is set: follows by sequence number (`seq >= next`).
+/// - Preroll (`!has_output`): last 2 chunks.
+/// - Mid-stream with dates (`last_end > 0` and chunks carry PDT): chunks whose end (`at + dur`) passes `last_end`.
+/// - Mid-stream without dates: arms `cursor` at `last.seq + 1` so the next newly published chunk is returned.
+fn select_recording(segs: Vec<Segment>, cursor: &mut Option<u64>, has_output: bool, last_end: u64) -> Vec<Segment> {
+    let segs: Vec<Segment> = segs.into_iter().filter(|s| !s.uri.is_empty()).collect();
+    if segs.is_empty() {
+        return Vec::new();
+    }
+    if let Some(next) = *cursor {
+        let out: Vec<Segment> = segs.into_iter().filter(|s| s.seq >= next).collect();
+        if let Some(last) = out.last() {
+            *cursor = Some(last.seq + 1);
+        }
+        return out;
+    }
+    if !has_output {
+        let n = segs.len();
+        let out: Vec<Segment> = segs.into_iter().skip(n.saturating_sub(2)).collect();
+        if let Some(last) = out.last() {
+            *cursor = Some(last.seq + 1);
+        }
+        return out;
+    }
+    let has_dates = segs.iter().any(|s| s.program_date_time.is_some());
+    if last_end > 0 && has_dates {
+        let out: Vec<Segment> = segs
+            .into_iter()
+            .filter(|s| {
+                let at = s
+                    .program_date_time
+                    .as_deref()
+                    .map(|d| crate::favorites::parse_iso_ms(d.trim_start_matches("#EXT-X-PROGRAM-DATE-TIME:")))
+                    .unwrap_or(0);
+                let dur_ms = (s.duration.max(0.0) * 1000.0).round() as u64;
+                at > 0 && at.saturating_add(dur_ms) > last_end
+            })
+            .collect();
+        if let Some(last) = out.last() {
+            *cursor = Some(last.seq + 1);
+        }
+        return out;
+    }
+    // Mid-stream without dates: start from the next newly published chunk.
+    if let Some(last) = segs.last() {
+        *cursor = Some(last.seq + 1);
+    }
+    Vec::new()
+}
+
+/// Strips any URL (which may carry signed tokens) from an error string before storing it in `last_error`.
+fn redact_urls(msg: &str) -> String {
+    msg.split_whitespace()
+        .map(|w| if w.contains("://") { "<url>" } else { w })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Main + backup upstreams of one channel feeding one timeline.
 pub struct LiveSession {
     pub login: String,
@@ -242,6 +405,7 @@ pub struct LiveSession {
     backup_at: usize,
     /// Number of backup ways already tried in the current break due to ads.
     backup_ad_rotations: usize,
+    recording: Recording,
     pub last_error: Option<String>,
     /// Test hook: main segments between these instants count as a stitched break.
     pub fake_break: Option<(Instant, Instant)>,
@@ -254,7 +418,66 @@ impl LiveSession {
         let mut main = Upstream::new(Way { player_type: tw.cfg.main_player_type.clone(), platform: tw.cfg.platform.clone() }, max_height);
         main.high = true;
         let backups = tw.cfg.backup.iter().map(|w| Upstream::new(w.clone(), max_height)).collect();
-        LiveSession { login: login.to_lowercase(), main, backups, timeline: Timeline::new(8), backup_at: 0, backup_ad_rotations: 0, last_error: None, fake_break: None, fake_all: false }
+        LiveSession {
+            login: login.to_lowercase(),
+            main,
+            backups,
+            timeline: Timeline::new(8),
+            backup_at: 0,
+            backup_ad_rotations: 0,
+            recording: Recording::default(),
+            last_error: None,
+            fake_break: None,
+            fake_all: false,
+        }
+    }
+
+    fn resolve_recording_url(tw: &Twitch, login: &str, max_height: u32) -> Result<String, String> {
+        let info = crate::vod::live_info(tw, login).map_err(|e| format!("recording: {}", redact_urls(&format!("{e:#}"))))?;
+        let Some(archive) = info.and_then(|u| u.archive) else {
+            return Err("recording: none".into());
+        };
+        let (master_url, master_text) = crate::vodplay::vod_master(tw, &archive.id).map_err(|(_, f)| format!("recording: {f:?}"))?;
+        let variants = hls::parse_master(&master_text, &master_url);
+        let v = hls::pick(&variants, max_height).ok_or_else(|| "recording: master without variants".to_string())?;
+        Ok(v.uri.clone())
+    }
+
+    /// Polls the live recording if due; returns true if recording chunks were added to the timeline.
+    fn poll_recording(&mut self, tw: &Twitch) -> bool {
+        let now = Instant::now();
+        if !self.recording.can_poll(now) {
+            return false;
+        }
+        let login = self.login.clone();
+        let max_height = self.main.max_height;
+        let (url, text) = match self.recording.fetch_playlist(
+            now,
+            || Self::resolve_recording_url(tw, &login, max_height),
+            |u| tw.get(u).map_err(|e| format!("recording: {}", redact_urls(&format!("{e:#}")))),
+        ) {
+            Ok(v) => v,
+            Err(msg) => {
+                self.last_error = Some(msg);
+                return false;
+            }
+        };
+        self.recording.note_poll(now);
+        let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
+        if p.ended {
+            // Stream restarted and this archive finished: forget the cached URL so the next poll resolves the new one.
+            self.recording.forget_url();
+            return false;
+        }
+        let has_output = !self.timeline.segments().is_empty();
+        let last_end = self.timeline.last_end();
+        let picked = select_recording(p.segments, &mut self.recording.cursor, has_output, last_end);
+        if picked.is_empty() {
+            return false;
+        }
+        let before = self.timeline.stats.recording;
+        self.timeline.push_recording(&picked);
+        self.timeline.stats.recording > before
     }
 
     fn rotate_backup(&mut self) {
@@ -318,6 +541,7 @@ impl LiveSession {
         }
         let breaking = self.main_breaking(&main_new, &live_title);
         let mut backup_new = Vec::new();
+        let mut backup_had_ad = false;
         if let (Some(i), Some(r)) = (bi, backup_r) {
             // The backup is polled every refresh so it is warm (its edge known) when a break starts.
             match r {
@@ -327,6 +551,7 @@ impl LiveSession {
                     }
                     let had_ad = b.iter().any(|s| s.is_ad(&live_title));
                     let had_clean = b.iter().any(|s| !s.is_ad(&live_title));
+                    backup_had_ad = had_ad;
                     self.on_backup_result(breaking, had_ad, had_clean);
                     backup_new = b;
                 }
@@ -339,12 +564,30 @@ impl LiveSession {
         if let Some(e) = main_err {
             if backup_new.iter().any(|s| !s.is_ad(&live_title)) {
                 self.last_error = Some(format!("main: {e:#}"));
+                self.recording.leave_break();
                 self.timeline.push(&[], &backup_new, &live_title);
+                return Ok(());
+            }
+            if self.poll_recording(tw) {
+                self.last_error = Some(format!("main: {e:#}"));
                 return Ok(());
             }
             return Err(e);
         }
+        let clean_before = self.timeline.stats.main + self.timeline.stats.backup;
         self.timeline.push(&main_new, &backup_new, &live_title);
+        let clean_added = self.timeline.stats.main + self.timeline.stats.backup > clean_before;
+        if !self.timeline.in_break() || clean_added {
+            self.recording.leave_break();
+        } else if should_poll_recording(
+            self.timeline.in_break(),
+            clean_added,
+            backup_had_ad,
+            self.timeline.waiting(),
+            self.recording.cursor.is_some(),
+        ) {
+            self.poll_recording(tw);
+        }
         Ok(())
     }
 
@@ -450,5 +693,143 @@ mod tests {
         // Once the break ends, rotation budget resets.
         s.on_backup_result(false, false, true);
         assert_eq!(s.backup_ad_rotations, 0);
+    }
+
+    fn rec_seg(seq: u64, sec: Option<u64>, dur: f64) -> Segment {
+        Segment {
+            seq,
+            duration: dur,
+            title: String::new(),
+            uri: format!("https://c/vod/{seq}.ts"),
+            map: None,
+            program_date_time: sec.map(|s| format!("#EXT-X-PROGRAM-DATE-TIME:2026-12-26T12:00:{s:02}.000Z")),
+            discontinuity: false,
+        }
+    }
+
+    #[test]
+    fn select_recording_preroll_takes_last_two_then_follows_seq() {
+        let mut cursor = None;
+        let list = vec![rec_seg(10, None, 10.0), rec_seg(11, None, 10.0), rec_seg(12, None, 10.0), rec_seg(13, None, 10.0)];
+        let a = super::select_recording(list, &mut cursor, false, 0);
+        assert_eq!(a.iter().map(|s| s.seq).collect::<Vec<_>>(), [12, 13]);
+        assert_eq!(cursor, Some(14));
+
+        let next_list = vec![rec_seg(12, None, 10.0), rec_seg(13, None, 10.0), rec_seg(14, None, 10.0)];
+        let b = super::select_recording(next_list, &mut cursor, true, 0);
+        assert_eq!(b.iter().map(|s| s.seq).collect::<Vec<_>>(), [14]);
+        assert_eq!(cursor, Some(15));
+    }
+
+    #[test]
+    fn select_recording_midstream_dated_picks_chunks_past_last_end() {
+        let mut cursor = None;
+        // Last live segment was :18..:20, so last_at = :18 and last_end = :20.
+        let last_end = crate::favorites::parse_iso_ms("2026-12-26T12:00:20.000Z");
+        let list = vec![
+            rec_seg(10, Some(0), 10.0),  // ends :10 (<= :20) -> skipped
+            rec_seg(11, Some(10), 10.0), // ends :20 (== :20, already watched!) -> skipped
+            rec_seg(12, Some(18), 10.0), // ends :28 (> :20)  -> picked
+            rec_seg(13, Some(28), 10.0), // ends :38 (> :20)  -> picked
+        ];
+        let a = super::select_recording(list, &mut cursor, true, last_end);
+        assert_eq!(a.iter().map(|s| s.seq).collect::<Vec<_>>(), [12, 13]);
+        assert_eq!(cursor, Some(14));
+
+        // Subsequent polls follow by sequence number.
+        let b = super::select_recording(vec![rec_seg(13, Some(28), 10.0), rec_seg(14, Some(38), 10.0)], &mut cursor, true, last_end);
+        assert_eq!(b.iter().map(|s| s.seq).collect::<Vec<_>>(), [14]);
+    }
+
+    #[test]
+    fn should_poll_recording_ignores_single_empty_refresh_from_clean_backup() {
+        // Clean backup had an empty refresh: in_break=true, waiting=false, backup_had_ad=false, recording_active=false.
+        assert!(!super::should_poll_recording(true, false, false, false, false));
+        // Clean backup delivered a segment: never poll recording.
+        assert!(!super::should_poll_recording(true, true, false, false, true));
+        // Backup carried an ad: poll recording at once.
+        assert!(super::should_poll_recording(true, false, true, false, false));
+        // Preroll or dry >= DRY (waiting): poll recording.
+        assert!(super::should_poll_recording(true, false, false, true, false));
+        // Recording already active during break: keep polling on its 5 s cadence.
+        assert!(super::should_poll_recording(true, false, false, false, true));
+        // Outside a break: never.
+        assert!(!super::should_poll_recording(false, false, true, true, true));
+    }
+
+    #[test]
+    fn cached_recording_url_re_resolves_once_before_backoff() {
+        let now = std::time::Instant::now();
+        let mut r = super::Recording { url: Some("https://old/p.m3u8".into()), ..Default::default() };
+        let mut resolves = 0;
+        let res = r.fetch_playlist(
+            now,
+            || {
+                resolves += 1;
+                Ok("https://fresh/p.m3u8".into())
+            },
+            |u| {
+                if u == "https://old/p.m3u8" {
+                    Err("recording: 403".into())
+                } else {
+                    Ok("#EXTM3U\n".into())
+                }
+            },
+        );
+        assert_eq!(resolves, 1);
+        assert_eq!(res.unwrap().0, "https://fresh/p.m3u8");
+        assert!(r.can_poll(now));
+        assert_eq!(r.url.as_deref(), Some("https://fresh/p.m3u8"));
+    }
+
+    #[test]
+    fn ended_recording_playlist_forgets_cached_url() {
+        let mut r = super::Recording { url: Some("https://vod/old.m3u8".into()), cursor: Some(42), ..Default::default() };
+        let p = crate::hls::parse_media("#EXTM3U\n#EXTINF:10.0,\n0.ts\n#EXT-X-ENDLIST\n", "https://vod/old.m3u8", "twitch-stitched-ad");
+        assert!(p.ended);
+        if p.ended {
+            r.forget_url();
+        }
+        assert!(r.url.is_none());
+        assert!(r.cursor.is_none());
+    }
+
+    #[test]
+    fn select_recording_midstream_undated_waits_for_next_new_chunk() {
+        let mut cursor = None;
+        let first = vec![rec_seg(20, None, 10.0), rec_seg(21, None, 10.0)];
+        let a = super::select_recording(first, &mut cursor, true, 0);
+        assert!(a.is_empty());
+        assert_eq!(cursor, Some(22));
+
+        let second = vec![rec_seg(20, None, 10.0), rec_seg(21, None, 10.0), rec_seg(22, None, 10.0)];
+        let b = super::select_recording(second, &mut cursor, true, 0);
+        assert_eq!(b.iter().map(|s| s.seq).collect::<Vec<_>>(), [22]);
+        assert_eq!(cursor, Some(23));
+    }
+
+    #[test]
+    fn recording_unavailable_waits_30s_before_retrying() {
+        let now = std::time::Instant::now();
+        let mut r = super::Recording::default();
+        assert!(r.can_poll(now));
+        r.note_unavailable(now);
+        assert!(!r.can_poll(now + std::time::Duration::from_secs(1)));
+        assert!(!r.can_poll(now + std::time::Duration::from_secs(29)));
+        assert!(r.can_poll(now + std::time::Duration::from_secs(30)));
+        // Normal poll rate limit is 5 s.
+        let t = now + std::time::Duration::from_secs(30);
+        r.note_poll(t);
+        assert!(!r.can_poll(t + std::time::Duration::from_secs(4)));
+        assert!(r.can_poll(t + std::time::Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn redact_urls_hides_signed_links() {
+        let s = super::redact_urls("GET https://usher.ttvnw.net/vod/1.m3u8?nauth=secret&nauthsig=sig failed: 403");
+        assert!(!s.contains("nauth"));
+        assert!(!s.contains("secret"));
+        assert!(s.contains("<url>"));
+        assert!(s.contains("403"));
     }
 }

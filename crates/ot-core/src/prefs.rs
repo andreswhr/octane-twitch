@@ -10,6 +10,46 @@ use std::path::{Path, PathBuf};
 /// File name inside the app's `data/` directory (`data/prefs.json`).
 pub const FILE_NAME: &str = "prefs.json";
 
+/// Clock display format (`Settings › General`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClockFormat {
+    H24,
+    H12,
+}
+
+impl Default for ClockFormat {
+    fn default() -> Self {
+        Self::H24
+    }
+}
+
+impl ClockFormat {
+    pub const ALL: &'static [Self] = &[Self::H24, Self::H12];
+
+    pub fn step(self, delta: isize) -> Self {
+        cycle(Self::ALL, self, delta)
+    }
+
+    /// Formats hour `0..24` and minute `0..60` in 24-hour (`13:07`) or 12-hour (`1:07 PM`) form.
+    pub fn format(self, h: u32, m: u32) -> String {
+        let h24 = h % 24;
+        let min = m % 60;
+        match self {
+            Self::H24 => format!("{h24:02}:{min:02}"),
+            Self::H12 => {
+                let (h12, ap) = match h24 {
+                    0 => (12, "AM"),
+                    1..=11 => (h24, "AM"),
+                    12 => (12, "PM"),
+                    _ => (h24 - 12, "PM"),
+                };
+                format!("{h12}:{min:02} {ap}")
+            }
+        }
+    }
+}
+
 /// Global button and top-tab presentation (`Settings › General`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -397,6 +437,7 @@ pub struct Prefs {
     pub accent: String,
     pub language: Language,
     pub button_style: ButtonStyle,
+    pub clock_format: ClockFormat,
 
     // ---- Playback ----
     /// Remembered starting quality (`None` = Auto).
@@ -456,6 +497,7 @@ impl Default for Prefs {
             accent: "dynamic".into(),
             language: Language::System,
             button_style: ButtonStyle::Icons,
+            clock_format: ClockFormat::H24,
 
             remembered_quality: None,
             ads_notice: true,
@@ -527,6 +569,7 @@ impl Prefs {
             field!(accent);
             field!(language);
             field!(button_style);
+            field!(clock_format);
             field!(remembered_quality);
             field!(ads_notice);
             field!(mature_warning);
@@ -790,5 +833,35 @@ mod tests {
         let json = serde_json::to_string(&from_true).unwrap();
         let round: Prefs = serde_json::from_str(&json).unwrap();
         assert!(round.pip_on_back);
+    }
+
+    #[test]
+    fn clock_format_formats_12h_and_24h_and_defaults_old_prefs() {
+        assert_eq!(ClockFormat::H12.format(0, 5), "12:05 AM");
+        assert_eq!(ClockFormat::H12.format(12, 0), "12:00 PM");
+        assert_eq!(ClockFormat::H12.format(13, 7), "1:07 PM");
+        assert_eq!(ClockFormat::H24.format(13, 7), "13:07");
+        assert_eq!(ClockFormat::H24.format(0, 5), "00:05");
+        assert_eq!(ClockFormat::H24.step(1), ClockFormat::H12);
+        assert_eq!(ClockFormat::H12.step(1), ClockFormat::H24);
+
+        let dir = temp_dir("clock_old");
+        fs::create_dir_all(&dir).unwrap();
+        // Legacy prefs.json without clock_format loads as 24-hour.
+        fs::write(Prefs::path(&dir), r#"{"start_page":"home","ads_notice":true}"#).unwrap();
+        assert_eq!(Prefs::load(&dir).clock_format, ClockFormat::H24);
+
+        // Saving and loading 12-hour roundtrips cleanly.
+        let mut p = Prefs::default();
+        p.clock_format = ClockFormat::H12;
+        p.save(&dir).unwrap();
+        assert_eq!(Prefs::load(&dir).clock_format, ClockFormat::H12);
+
+        // Invalid clock_format falls back to 24-hour while preserving other fields.
+        fs::write(Prefs::path(&dir), r#"{"clock_format":"bogus","ads_notice":false}"#).unwrap();
+        let loaded = Prefs::load(&dir);
+        assert_eq!(loaded.clock_format, ClockFormat::H24);
+        assert!(!loaded.ads_notice);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

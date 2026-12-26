@@ -57,7 +57,7 @@ impl App {
             // Frosted glass "Go Back" button & live Clock pill.
             self.draw_back_btn(g, t, 56.0, 38.0, tr("‹  Go Back"), self.pl_focus == PlFocus::Back, false);
 
-            let clock = local_clock();
+            let clock = local_clock(self.prefs.clock_format);
             let cw = t.measure(&clock, 26, Weight::Bold) + 44.0;
             glass::lglass_shell(g, vr - 56.0 - cw, 38.0, cw, 54.0, 27.0, rgba(18, 17, 28, 175), 1.0, &acc, 0.3);
             t.draw_centered(g, &clock, vr - 56.0 - cw / 2.0, 50.0, 26, Weight::Bold, TEXT);

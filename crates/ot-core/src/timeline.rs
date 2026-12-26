@@ -19,6 +19,7 @@ use crate::hls::Segment;
 pub enum Source {
     Main,
     Backup,
+    Recording,
 }
 
 #[derive(Debug, Clone)]
@@ -34,6 +35,7 @@ pub struct OutSeg {
 pub struct Stats {
     pub main: u64,
     pub backup: u64,
+    pub recording: u64,
     pub ads_dropped: u64,
     /// Refreshes during a break in which no clean segment was available (the player waits).
     pub starved: u64,
@@ -48,7 +50,7 @@ pub struct Stats {
 const MAX_CROSS_SKEW_MS: u64 = 10_000;
 
 /// Refreshes (~2 s each) without a clean segment that make a break one to wait out.
-const DRY: u32 = 2;
+const DRY: i32 = 2;
 
 pub struct Timeline {
     window: usize,
@@ -58,14 +60,21 @@ pub struct Timeline {
     target_duration: u64,
     last: Option<(Source, Option<String>)>,
     in_break: bool,
-    /// Refreshes in a row of this break without a clean segment.
-    dry: u32,
+    /// Refreshes in a row of this break without a clean segment (negative while a long recording chunk plays out).
+    dry: i32,
     /// This break is not counted in `stats.skipped` yet.
     unskipped: bool,
-    /// When the last segment appended began (its program date, ms; 0: unknown).
+    /// When the last segment appended began (its program date, ms; 0: unknown). For a recording chunk, its end minus 1 ms.
     last_at: u64,
+    /// When the last segment appended ended (`at + dur`, ms; 0: unknown). Used to drop already-watched recording chunks.
+    last_end: u64,
     last_main_at: u64,
     last_backup_at: u64,
+    last_recording_at: u64,
+    /// Duration (ms) of the last recording chunk appended, so cross-overlap covers chunks longer than `MAX_CROSS_SKEW_MS`.
+    last_recording_span_ms: u64,
+    /// Whether the most recent `push()` incremented `stats.starved` (undone if `push_recording` fills the same refresh).
+    starved_last: bool,
     /// A dropped repeat began a discontinuity: the next segment appended carries it.
     disc_pending: bool,
     /// Test hook (issue 1): repeats are appended as 0.1.0 did.
@@ -75,7 +84,27 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn new(window: usize) -> Timeline {
-        Timeline { window: window.max(3), segs: Vec::new(), first_seq: 0, disc_seq: 0, target_duration: 3, last: None, in_break: false, dry: 0, unskipped: false, last_at: 0, last_main_at: 0, last_backup_at: 0, disc_pending: false, allow_repeats: false, stats: Stats::default() }
+        Timeline {
+            window: window.max(3),
+            segs: Vec::new(),
+            first_seq: 0,
+            disc_seq: 0,
+            target_duration: 3,
+            last: None,
+            in_break: false,
+            dry: 0,
+            unskipped: false,
+            last_at: 0,
+            last_end: 0,
+            last_main_at: 0,
+            last_backup_at: 0,
+            last_recording_at: 0,
+            last_recording_span_ms: 0,
+            starved_last: false,
+            disc_pending: false,
+            allow_repeats: false,
+            stats: Stats::default(),
+        }
     }
 
     pub fn in_break(&self) -> bool {
@@ -97,30 +126,61 @@ impl Timeline {
         &self.segs
     }
 
-    fn append(&mut self, s: &Segment, src: Source) {
+    /// When the last segment appended ended (`at + dur`, ms; 0 if unknown).
+    pub fn last_end(&self) -> u64 {
+        self.last_end
+    }
+
+    fn append(&mut self, s: &Segment, src: Source) -> bool {
         let at = s.program_date_time.as_deref().map(|d| crate::favorites::parse_iso_ms(d.trim_start_matches("#EXT-X-PROGRAM-DATE-TIME:"))).unwrap_or(0);
+        let dur_ms = (s.duration.max(0.0) * 1000.0).round() as u64;
+        let end_at = at.saturating_add(dur_ms);
         let same_src_last = match src {
             Source::Main => self.last_main_at,
             Source::Backup => self.last_backup_at,
+            Source::Recording => self.last_recording_at,
         };
         let same_src_repeat = at > 0 && same_src_last > 0 && at <= same_src_last;
-        let cross_overlap = at > 0 && self.last_at > 0 && at <= self.last_at && (self.last_at - at) <= MAX_CROSS_SKEW_MS;
+        let skew_limit = MAX_CROSS_SKEW_MS.max(self.last_recording_span_ms);
+        let cross_overlap = match src {
+            Source::Recording => at > 0 && self.last_end > 0 && end_at <= self.last_end,
+            Source::Main | Source::Backup => at > 0 && self.last_at > 0 && at <= self.last_at && (self.last_at - at) <= skew_limit,
+        };
         if same_src_repeat || cross_overlap {
             self.stats.repeats += 1;
             // (the test hook keeps it, as 0.1.0 did: counted only)
             if !self.allow_repeats {
                 self.disc_pending |= s.discontinuity;
-                return;
+                return false;
             }
         }
         if at > 0 {
-            if at > self.last_at || self.last_at - at > MAX_CROSS_SKEW_MS {
-                self.last_at = at;
-            }
             match src {
-                Source::Main if at > self.last_main_at => self.last_main_at = at,
-                Source::Backup if at > self.last_backup_at => self.last_backup_at = at,
-                _ => {}
+                Source::Recording => {
+                    let rec_end = end_at.saturating_sub(1);
+                    if rec_end > self.last_at {
+                        self.last_at = rec_end;
+                    }
+                    if end_at > self.last_end {
+                        self.last_end = end_at;
+                    }
+                    if at > self.last_recording_at {
+                        self.last_recording_at = at;
+                    }
+                    self.last_recording_span_ms = dur_ms;
+                }
+                Source::Main | Source::Backup => {
+                    if at > self.last_at || self.last_at - at > skew_limit {
+                        self.last_at = at;
+                        self.last_end = end_at;
+                        self.last_recording_span_ms = 0;
+                    }
+                    match src {
+                        Source::Main if at > self.last_main_at => self.last_main_at = at,
+                        Source::Backup if at > self.last_backup_at => self.last_backup_at = at,
+                        _ => {}
+                    }
+                }
             }
         }
         let pending = std::mem::take(&mut self.disc_pending);
@@ -134,8 +194,13 @@ impl Timeline {
         match src {
             Source::Main => self.stats.main += 1,
             Source::Backup => self.stats.backup += 1,
+            Source::Recording => self.stats.recording += 1,
         }
         while self.segs.len() > self.window {
+            let remaining_dur: f64 = self.segs[1..].iter().map(|seg| seg.duration).sum();
+            if remaining_dur + 1e-6 < (self.target_duration * 3) as f64 {
+                break;
+            }
             self.segs.remove(0);
             self.first_seq += 1;
             if self.segs[0].discontinuity {
@@ -144,6 +209,7 @@ impl Timeline {
                 self.segs[0].discontinuity = false;
             }
         }
+        true
     }
 
     /// One refresh: the new segments of each upstream (oldest first). `live_title`: see hls::Segment::is_ad.
@@ -160,16 +226,18 @@ impl Timeline {
         for s in &lives {
             self.append(s, Source::Main);
         }
+        self.starved_last = false;
         // (main with nothing new during a break: still the break, and the backup's segments are its picture; the
         // backup's cursor has moved past them, so dropping them here would lose them: issue 1)
         if ends_in_ad || (main_new.is_empty() && self.in_break) {
             self.in_break = true;
             let clean: Vec<&Segment> = backup_new.iter().filter(|s| !s.is_ad(live_title)).collect();
-            if clean.is_empty() && ads > 0 {
+            if clean.is_empty() && ads > 0 && self.dry >= 0 {
                 self.stats.starved += 1;
+                self.starved_last = true;
             }
             if clean.is_empty() {
-                self.dry += 1;
+                self.dry = self.dry.saturating_add(1);
             } else {
                 self.dry = 0;
                 self.skip();
@@ -183,6 +251,29 @@ impl Timeline {
             if waited {
                 self.unskipped = false;
             }
+            self.skip();
+        }
+    }
+
+    /// Chunks from the broadcast's live recording as a last resort during a break (no `is_ad` filter:
+    /// VOD playlists have empty EXTINF titles). Ignored outside a break.
+    pub fn push_recording(&mut self, segs: &[Segment]) {
+        if !self.in_break {
+            return;
+        }
+        let mut added_dur = 0.0;
+        let mut added = 0usize;
+        for s in segs {
+            if self.append(s, Source::Recording) {
+                added_dur += s.duration.max(0.0);
+                added += 1;
+            }
+        }
+        if added > 0 {
+            if std::mem::take(&mut self.starved_last) {
+                self.stats.starved = self.stats.starved.saturating_sub(1);
+            }
+            self.dry = -((added_dur / 2.0).ceil() as i32);
             self.skip();
         }
     }
@@ -217,11 +308,18 @@ impl Timeline {
         out
     }
 
-    /// Compact view for logs: M = main, b = backup, | = discontinuity.
+    /// Compact view for logs: M = main, b = backup, r = recording, | = discontinuity.
     pub fn sketch(&self) -> String {
         self.segs
             .iter()
-            .map(|s| format!("{}{}", if s.discontinuity { "|" } else { "" }, if s.source == Source::Main { 'M' } else { 'b' }))
+            .map(|s| {
+                let c = match s.source {
+                    Source::Main => 'M',
+                    Source::Backup => 'b',
+                    Source::Recording => 'r',
+                };
+                format!("{}{c}", if s.discontinuity { "|" } else { "" })
+            })
             .collect()
     }
 }
@@ -426,5 +524,127 @@ mod tests {
         let r = t.render();
         assert_eq!(r.matches("#EXT-X-DISCONTINUITY\n").count(), 2);
         assert_eq!(r.matches("#EXT-X-MAP:URI=\"https://c/m/init.mp4\"").count(), 2);
+    }
+
+    #[test]
+    fn recording_chunk_delivered_in_break_and_ignored_outside() {
+        let rec = |seq: u64, dur: f64| Segment {
+            seq,
+            duration: dur,
+            title: String::new(),
+            uri: format!("https://c/vod/{seq}.ts"),
+            map: None,
+            program_date_time: None,
+            discontinuity: false,
+        };
+        let mut t = Timeline::new(8);
+        t.push(&[seg(0, "live", "m")], &[], "live");
+        // Outside a break: ignored completely.
+        t.push_recording(&[rec(10, 10.0)]);
+        assert_eq!(t.stats.recording, 0);
+        assert_eq!(t.sketch(), "M");
+
+        // During a break: delivered even with empty EXTINF title, and counts as skipped.
+        t.push(&[seg(1, "Amazon|1", "ad")], &[seg(9, "Amazon|1", "ad")], "live");
+        t.push_recording(&[rec(11, 10.0)]);
+        assert_eq!(t.stats.recording, 1);
+        assert_eq!(t.stats.skipped, 1);
+        assert_eq!(t.sketch(), "M|r");
+    }
+
+    #[test]
+    fn return_to_live_after_recording_skips_covered_segments_and_keeps_next() {
+        let dated_live = |seq: u64, sec: u64| Segment {
+            duration: 2.0,
+            program_date_time: Some(format!("#EXT-X-PROGRAM-DATE-TIME:2026-12-26T12:00:{sec:02}.000Z")),
+            ..seg(seq, "live", "m")
+        };
+        let dated_ad = |seq: u64, sec: u64| Segment {
+            duration: 2.0,
+            program_date_time: Some(format!("#EXT-X-PROGRAM-DATE-TIME:2026-12-26T12:00:{sec:02}.000Z")),
+            ..seg(seq, "Amazon|1", "ad")
+        };
+        let dated_rec = |seq: u64, sec: u64, dur: f64| Segment {
+            seq,
+            duration: dur,
+            title: String::new(),
+            uri: format!("https://c/vod/{seq}.ts"),
+            map: None,
+            program_date_time: Some(format!("#EXT-X-PROGRAM-DATE-TIME:2026-12-26T12:00:{sec:02}.000Z")),
+            discontinuity: false,
+        };
+
+        for rec_dur in [10.0, 12.0] {
+            let mut t = Timeline::new(8);
+            // Main live segment at :08..:10 (last_at = :08, last_end = :10).
+            t.push(&[dated_live(1, 8)], &[], "live");
+            // Break starts at :10.
+            t.push(&[dated_ad(2, 10)], &[dated_ad(50, 10)], "live");
+            // An already-watched recording chunk :00..:10 ends right at last_end (:10, past last_at :08): must be dropped.
+            t.push_recording(&[dated_rec(100, 0, 10.0)]);
+            assert_eq!(t.stats.recording, 0);
+            // Recording chunk starting at :10 of length 10 s (:10..:20) or 12 s (:10..:22).
+            t.push_recording(&[dated_rec(101, 10, rec_dur)]);
+            assert_eq!(t.stats.recording, 1);
+            assert_eq!(t.stats.starved, 0);
+
+            let end_sec = 10 + rec_dur as u64;
+            // Main returns with segments inside the recording chunk (:10, end_sec - 2) and the first after (end_sec).
+            t.push(&[dated_live(3, 10), dated_live(4, end_sec - 2), dated_live(5, end_sec)], &[], "live");
+            assert!(!t.in_break());
+            assert_eq!(t.sketch(), "M|r|M");
+            assert_eq!(t.segments().last().unwrap().uri, "https://c/m/5.mp4");
+        }
+    }
+
+    #[test]
+    fn waiting_stays_false_between_recording_chunks_then_returns_if_dry() {
+        let rec = |seq: u64| Segment {
+            seq,
+            duration: 10.0,
+            title: String::new(),
+            uri: format!("https://c/vod/{seq}.ts"),
+            map: None,
+            program_date_time: None,
+            discontinuity: false,
+        };
+        let ad = |q| [seg(q, "Amazon|1", "ad")];
+        let mut t = Timeline::new(8);
+        t.push(&[seg(0, "live", "m")], &[], "live");
+        t.push(&ad(1), &ad(1), "live");
+        t.push_recording(&[rec(10)]);
+        assert!(!t.waiting());
+        // 10 s chunk sets dry = -5; 6 empty refreshes take dry to +1 (< DRY=2): still not waiting.
+        for q in 2..8 {
+            t.push(&ad(q), &ad(q), "live");
+            assert!(!t.waiting(), "unexpected waiting at refresh {q}");
+        }
+        // 7th empty refresh reaches dry = 2 (>= DRY): waiting returns if chunks stopped arriving.
+        t.push(&ad(8), &ad(8), "live");
+        assert!(t.waiting());
+    }
+
+    #[test]
+    fn window_keeps_three_target_durations_after_recording_chunk() {
+        let rec = Segment {
+            seq: 10,
+            duration: 10.0,
+            title: String::new(),
+            uri: "https://c/vod/10.ts".into(),
+            map: None,
+            program_date_time: None,
+            discontinuity: false,
+        };
+        let mut t = Timeline::new(8);
+        t.push(&[seg(0, "Amazon|1", "ad")], &[seg(0, "Amazon|1", "ad")], "live");
+        t.push_recording(&[rec]);
+        assert!(t.render().contains("#EXT-X-TARGETDURATION:10\n"));
+        // Push 20 live segments of 2 s each: window must keep >= 3 * 10 = 30 s.
+        for q in 1..=20 {
+            t.push(&[seg(q, "live", "m")], &[], "live");
+        }
+        let total_dur: f64 = t.segments().iter().map(|s| s.duration).sum();
+        assert!(total_dur >= 30.0, "expected >= 30 s in window, got {total_dur}");
+        assert!(t.segments().len() >= 15);
     }
 }
