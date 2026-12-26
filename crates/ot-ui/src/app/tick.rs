@@ -22,6 +22,9 @@ impl App {
         self.tick_refresh(catalog);
         self.tick_scroll(dt);
         self.update_tick(p);
+        if self.compose.is_some() {
+            self.show_overlay();
+        }
         self.sync_keyboard(p);
         if let Some(dl) = &self.dl {
             if self.screen != Screen::Qr {

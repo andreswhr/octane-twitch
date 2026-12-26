@@ -57,6 +57,8 @@ pub enum Event {
     KeyDown(Key),
     KeyUp(Key),
     Text(String),
+    /// Replaces the chat compose text (`Some`) or cancels compose (`None`) from a native text field (Android IME).
+    Compose(Option<String>),
     Pointer { x: f32, y: f32, click: bool },
     Wheel { up: bool },
     /// False: the surface and the decoder are gone or about to be.

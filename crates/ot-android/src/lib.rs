@@ -205,6 +205,25 @@ pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onText(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onComposeText(
+    mut env: JNIEnv,
+    _class: JClass,
+    text: JString,
+) {
+    if let Ok(s) = env.get_string(&text) {
+        push_event(Event::Compose(Some(s.into())));
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onComposeCancel(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    push_event(Event::Compose(None));
+}
+
+#[no_mangle]
 pub extern "system" fn Java_io_github_andreswhr_octane_twitch_Native_onVisible(
     _env: JNIEnv,
     _class: JClass,

@@ -23,6 +23,8 @@ object Native {
 
     external fun onKey(code: Int, down: Boolean): Boolean
     external fun onText(text: String)
+    external fun onComposeText(text: String)
+    external fun onComposeCancel()
     external fun onVisible(visible: Boolean)
 
     external fun onMediaPlaying(loadId: Int)

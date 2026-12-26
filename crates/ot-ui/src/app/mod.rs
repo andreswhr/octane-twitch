@@ -1178,6 +1178,23 @@ impl App {
             if text.chars().count() < 500 {
                 text.push_str(s);
             }
+            self.show_overlay();
+        }
+    }
+
+    /// Replaces the chat compose buffer (`Some`) or cancels compose (`None`) from a native IME field.
+    pub fn set_compose(&mut self, value: Option<String>) {
+        match value {
+            Some(s) => {
+                if let Some((text, _)) = self.compose.as_mut() {
+                    *text = s.chars().take(500).collect();
+                    self.show_overlay();
+                }
+            }
+            None => {
+                self.compose = None;
+                self.show_overlay();
+            }
         }
     }
 

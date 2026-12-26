@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -23,9 +24,11 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -63,13 +66,44 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var video: SurfaceView
     private lateinit var glView: GLSurfaceView
-    private lateinit var imeInput: EditText
+    private lateinit var imeInput: ChatEditText
     private var player: ExoPlayer? = null
     private var activeLoadId = 0
     private var activeKind = 0
     private var lastVideoRect = intArrayOf(0, 0, 1920, 1080)
     private var currentFps = 0f
+    private var imeOpen = false
     private var imeGuard = false
+
+    private inner class ChatEditText(context: Context) : EditText(context) {
+        override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && text.isNullOrEmpty()) {
+                Native.onComposeCancel()
+                onKeyboard(false)
+                return true
+            }
+            return super.onKeyPreIme(keyCode, event)
+        }
+
+        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                Native.onComposeCancel()
+                onKeyboard(false)
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                sendComposeFromIme()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
+        }
+    }
+
+    private fun sendComposeFromIme() {
+        Native.onComposeText(imeInput.text?.toString() ?: "")
+        Native.onKey(KeyEvent.KEYCODE_ENTER, true)
+        Native.onKey(KeyEvent.KEYCODE_ENTER, false)
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -83,17 +117,29 @@ class MainActivity : Activity() {
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
-        // Hidden 1x1 EditText so Android TV's soft keyboard (IME) can attach when chat compose opens.
-        imeInput = EditText(this).apply {
-            alpha = 0f
+        // Visible EditText aligned over the compose box so Android TV's IME (Gboard TV) opens reliably,
+        // keeps native cursor/backspace/accents, and mirrors its text into `ot-ui`'s compose buffer.
+        imeInput = ChatEditText(this).apply {
+            visibility = View.GONE
             isFocusable = false
             isFocusableInTouchMode = false
-            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            maxLines = 1
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.argb(160, 200, 200, 220))
+            hint = "Send a message"
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f)
+            setPadding(24, 12, 24, 12)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(235, 18, 17, 28))
+                cornerRadius = 18f
+                setStroke(3, Color.rgb(122, 52, 230))
+            }
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                    Native.onKey(KeyEvent.KEYCODE_ENTER, true)
-                    Native.onKey(KeyEvent.KEYCODE_ENTER, false)
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
+                    sendComposeFromIme()
                     true
                 } else {
                     false
@@ -101,28 +147,17 @@ class MainActivity : Activity() {
             }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    if (imeGuard) return
-                    if (count > 0 && s != null) {
-                        val added = s.subSequence(start, start + count).toString()
-                        if (added.isNotEmpty()) Native.onText(added)
-                    } else if (before > 0 && count == 0) {
-                        Native.onKey(KeyEvent.KEYCODE_BACK, true)
-                        Native.onKey(KeyEvent.KEYCODE_BACK, false)
-                    }
-                }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    if (imeGuard || s == null || s.isEmpty()) return
-                    imeGuard = true
-                    s.clear()
-                    imeGuard = false
+                    if (imeGuard) return
+                    Native.onComposeText(s?.toString() ?: "")
                 }
             })
         }
         root = FrameLayout(this)
         root.addView(video, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(glView, FrameLayout.LayoutParams(MATCH, MATCH))
-        root.addView(imeInput, FrameLayout.LayoutParams(1, 1))
+        root.addView(imeInput, FrameLayout.LayoutParams(900, 72, Gravity.TOP or Gravity.START))
         setContentView(root)
     }
 
@@ -161,6 +196,7 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (imeOpen) return super.onKeyDown(code, event)
         if (Native.onKey(code, true)) return true
         val ch = event.unicodeChar
         if (ch > 0 && !Character.isISOControl(ch)) {
@@ -171,6 +207,7 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyUp(code: Int, event: KeyEvent): Boolean {
+        if (imeOpen) return super.onKeyUp(code, event)
         if (Native.onKey(code, false)) return true
         return super.onKeyUp(code, event)
     }
@@ -289,14 +326,34 @@ class MainActivity : Activity() {
     fun onKeyboard(open: Boolean) {
         main.post {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@post
+            imeOpen = open
             if (open) {
+                val sx = (root.width / 1920f).coerceAtLeast(0.5f)
+                val sy = (root.height / 1080f).coerceAtLeast(0.5f)
+                val vr = if (lastVideoRect[2] in 1..1919) lastVideoRect[2].toFloat() else 1920f
+                val fw = (vr - 160f).coerceAtMost(1100f)
+                imeInput.layoutParams = FrameLayout.LayoutParams((fw * sx).toInt(), (72f * sy).toInt(), Gravity.TOP or Gravity.START).apply {
+                    leftMargin = (80f * sx).toInt()
+                    topMargin = (120f * sy).toInt()
+                }
+                imeInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * sy)
+                imeGuard = true
+                imeInput.setText("")
+                imeGuard = false
+                imeInput.visibility = View.VISIBLE
                 imeInput.isFocusable = true
                 imeInput.isFocusableInTouchMode = true
                 imeInput.requestFocus()
-                imm.showSoftInput(imeInput, InputMethodManager.SHOW_IMPLICIT)
+                imeInput.postDelayed({
+                    if (imeOpen) {
+                        @Suppress("DEPRECATION")
+                        imm.showSoftInput(imeInput, InputMethodManager.SHOW_FORCED)
+                    }
+                }, 80)
             } else {
                 imm.hideSoftInputFromWindow(imeInput.windowToken, 0)
                 imeInput.clearFocus()
+                imeInput.visibility = View.GONE
                 imeInput.isFocusable = false
                 imeInput.isFocusableInTouchMode = false
             }

@@ -2,6 +2,7 @@
 <!-- The app's name and a black full-screen theme (black shows wherever neither surface draws). -->
 <resources>
     <string name="app_name">Octane for Twitch</string>
+    <color name="ic_launcher_background">#7A34E6</color>
     <style name="Player" parent="android:Theme.Material.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>
     </style>

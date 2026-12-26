@@ -318,6 +318,7 @@ impl Shell {
                 }
                 Event::KeyUp(k) => self.app.key_up(k, &mut self.player, &self.catalog),
                 Event::Text(s) => self.app.text(&s),
+                Event::Compose(v) => self.app.set_compose(v),
                 Event::Pointer { x, y, click } => {
                     if !self.motion.accept(x, y, click) {
                         continue;
