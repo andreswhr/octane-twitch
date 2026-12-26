@@ -97,8 +97,8 @@ impl App {
         }
     }
 
-    /// An arrow or OK with the overlay shown and focus off a video's track (bolli player.ts LINKS, as Twitch's TV app
-    /// moves it): Go Back above, the track under it, the avatar at the bottom left, the buttons at its right.
+    /// An arrow or OK with the overlay shown and focus off a video's track (vertical order matches the screen
+    /// top-to-bottom: Go Back -> Avatar / action buttons -> playback track).
     pub(super) fn pl_key(&mut self, k: Key, player: &mut Player, catalog: &Catalog) {
         self.show_overlay();
         let btns = self.ov_buttons();
@@ -108,11 +108,10 @@ impl App {
         }
         let at = btns.iter().position(|b| *b == self.ov_btn).unwrap_or(0);
         match (self.pl_focus, k) {
-            (PlFocus::Back, Key::Down) => self.pl_focus = PlFocus::Knob,
+            (PlFocus::Back, Key::Down) => self.pl_focus = PlFocus::Avatar,
             (PlFocus::Back, Key::Ok) => self.leave_player(player),
-            (PlFocus::Knob, Key::Up) => self.pl_focus = PlFocus::Back,
-            (PlFocus::Knob, Key::Down) => self.pl_focus = PlFocus::Avatar,
-            (PlFocus::Avatar, Key::Up) => self.pl_focus = PlFocus::Knob,
+            (PlFocus::Avatar, Key::Up) => self.pl_focus = PlFocus::Back,
+            (PlFocus::Avatar, Key::Down) => self.pl_focus = PlFocus::Knob,
             (PlFocus::Avatar, Key::Right) if !btns.is_empty() => self.pl_focus = PlFocus::Btn,
             (PlFocus::Avatar, Key::Ok) => {
                 // bolli: the avatar opens the channel's page.
@@ -123,11 +122,13 @@ impl App {
                 self.playing = None;
                 self.open_profile(&login, catalog);
             }
-            (PlFocus::Btn, Key::Up) => self.pl_focus = PlFocus::Knob,
+            (PlFocus::Btn, Key::Up) => self.pl_focus = PlFocus::Back,
+            (PlFocus::Btn, Key::Down) => self.pl_focus = PlFocus::Knob,
             (PlFocus::Btn, Key::Left) if at == 0 => self.pl_focus = PlFocus::Avatar,
             (PlFocus::Btn, Key::Left) => self.ov_btn = btns[at - 1],
             (PlFocus::Btn, Key::Right) if at + 1 < btns.len() => self.ov_btn = btns[at + 1],
             (PlFocus::Btn, Key::Ok) if !btns.is_empty() => self.press_ov(btns[at], player),
+            (PlFocus::Knob, Key::Up) => self.pl_focus = PlFocus::Avatar,
             _ => {}
         }
         self.send_follow(catalog);

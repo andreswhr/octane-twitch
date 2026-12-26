@@ -11,6 +11,8 @@ Each release's ipk is attached to its GitHub Release. Versions follow [Semantic 
   `Platform`/`Glyphs` traits) and `ot-webos` (SDL2, Luna Service, exported window, legacy ACB and Homebrew Channel
   updates), keeping the webOS binary and `.ipk` layout unchanged.
 - Android TV checks GitHub Releases for newer versions and notifies in Settings without self-updating.
+- Player overlay vertical focus now follows the visual layout top-to-bottom: Go Back, channel profile and action
+  buttons, then the playback bar.
 
 ## [0.6.0]
 
