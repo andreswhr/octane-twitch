@@ -1,0 +1,6 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+# The Rust library, built by build.sh
+app/src/main/jniLibs/

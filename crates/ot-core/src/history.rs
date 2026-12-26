@@ -2,7 +2,7 @@
 //! Continue Watching / History day-bucket shelves, ported from bolli-twitch:
 //! `src/twitch/api/history.ts`, `views/history.ts` and `views/player/player.ts`.
 //!
-//! `HistoryMode` already lives in `crates/ot-app/src/prefs.rs` and is intentionally not duplicated here.
+//! `HistoryMode` already lives in `crates/ot-core/src/prefs.rs` and is intentionally not duplicated here.
 
 use crate::favorites::{
     self, atomic_write_json, favorite_item, Favorite, FavoriteState, FeedItem, FeedShelf,

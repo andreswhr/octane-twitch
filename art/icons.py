@@ -1,4 +1,4 @@
-"""Octane UI icon atlas: writes crates/ot-app/src/ui/icons.png (512x192, 8x3 grid of 64x64 cells).
+"""Octane UI icon atlas: writes crates/ot-ui/src/ui/icons.png (512x192, 8x3 grid of 64x64 cells).
 Run: python art/icons.py   (needs Pillow).
 Cells (row-major):
   0 Gear (Options), 1 Chat (Show Chat), 2 Back (Chevron <), 3 Refresh, 4 ChatOff (Hide Chat),
@@ -400,5 +400,5 @@ def build():
 
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
-    out = os.path.join(here, "..", "crates", "ot-app", "src", "ui", "icons.png")
+    out = os.path.join(here, "..", "crates", "ot-ui", "src", "ui", "icons.png")
     build().save(out)

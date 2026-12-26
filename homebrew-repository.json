@@ -3,7 +3,7 @@
     {
       "id": "io.github.andreswhr.octane.twitch",
       "title": "Octane for Twitch",
-      "iconUri": "https://raw.githubusercontent.com/andreswhr/octane-twitch/main/crates/ot-app/pkg/largeIcon.png",
+      "iconUri": "https://raw.githubusercontent.com/andreswhr/octane-twitch/main/crates/ot-webos/pkg/largeIcon.png",
       "manifestUrl": "https://github.com/andreswhr/octane-twitch/releases/latest/download/io.github.andreswhr.octane.twitch.manifest.json",
       "fullDescriptionUrl": "docs/homebrew-description.html",
       "shortDescription": "Native ad-free Twitch client for LG webOS TVs"

@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/ot-core", "crates/otctl", "crates/ot-app"]
+members = ["crates/ot-core", "crates/otctl", "crates/ot-ui", "crates/ot-webos", "crates/ot-android"]
 default-members = ["crates/ot-core", "crates/otctl"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/andreswhr/octane-twitch"

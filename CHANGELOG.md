@@ -2,6 +2,18 @@
 
 Each release's ipk is attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.7.0]
+
+- Android TV / Google TV port (`ot-android` + `android/`): plays live streams, past broadcasts and clips through the
+  same ad-free local HLS proxy using Media3/ExoPlayer hardware decoding under the full GLES2 UI (`ot-ui`), with
+  minSdk 23, D-pad/OK/media key navigation, chat beside the video, PiP, and EGL context-loss recovery.
+- Shared UI architecture: split `ot-app` into `ot-ui` (platform-neutral UI, screens, playback state machine and
+  `Platform`/`Glyphs` traits) and `ot-webos` (SDL2, Luna Service, exported window, legacy ACB and Homebrew Channel
+  updates), keeping the webOS binary and `.ipk` layout unchanged.
+- Android TV checks GitHub Releases for newer versions and notifies in Settings without self-updating.
+- Player overlay vertical focus now follows the visual layout top-to-bottom: Go Back, channel profile and action
+  buttons, then the playback bar.
+
 ## [0.6.0]
 
 - Leaving the app releases the video; coming back reconnects the live stream, or resumes a video where it was, still

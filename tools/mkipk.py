@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PKG = ROOT / "crates" / "ot-app" / "pkg"
+PKG = ROOT / "crates" / "ot-webos" / "pkg"
 
 
 def dt_needed(path):
@@ -126,7 +126,7 @@ def manifest(info, ipk_name, ipk, installed_size):
         "type": info["type"],
         "title": info["title"],
         "appDescription": "Native ad-free Twitch client for LG webOS TVs",
-        "iconUri": f"{raw}/{tag}/crates/ot-app/pkg/largeIcon.png",
+        "iconUri": f"{raw}/{tag}/crates/ot-webos/pkg/largeIcon.png",
         "sourceUrl": repo,
         "rootRequired": False,
         "ipkUrl": f"{repo}/releases/download/{tag}/{ipk_name}",

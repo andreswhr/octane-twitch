@@ -354,7 +354,9 @@ mod tests {
     fn all_source_files() -> Vec<std::path::PathBuf> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
         let mut files = Vec::new();
-        collect_rs_files(&root.join("crates/ot-app/src"), &mut files);
+        collect_rs_files(&root.join("crates/ot-ui/src"), &mut files);
+        collect_rs_files(&root.join("crates/ot-webos/src"), &mut files);
+        collect_rs_files(&root.join("crates/ot-android/src"), &mut files);
         collect_rs_files(&root.join("crates/ot-core/src"), &mut files);
         files
             .into_iter()
