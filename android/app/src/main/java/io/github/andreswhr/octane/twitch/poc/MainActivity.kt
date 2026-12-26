@@ -27,6 +27,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -119,7 +120,10 @@ class MainActivity : Activity() {
         if (isFinishing || player != null) return
         this.port = port
         Log.i(TAG, "play $login")
-        val exo = ExoPlayer.Builder(this).build()
+        // After an ad break the playlist restarts with one segment: starting on that little runs dry at the live
+        // edge again and again, so it waits for a cushion.
+        val buffers = DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, CUSHION_MS, CUSHION_MS).build()
+        val exo = ExoPlayer.Builder(this).setLoadControl(buffers).build()
         player = exo
         exo.setVideoSurfaceView(video)
         exo.addAnalyticsListener(events)
@@ -201,5 +205,6 @@ class MainActivity : Activity() {
     private companion object {
         const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
         const val MEASURE_MS = 5_000L
+        const val CUSHION_MS = 5_000
     }
 }
