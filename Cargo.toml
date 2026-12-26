@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ot-core", "crates/otctl", "crates/ot-app"]
+members = ["crates/ot-core", "crates/otctl", "crates/ot-app", "crates/ot-android-poc"]
 default-members = ["crates/ot-core", "crates/otctl"]
 
 [workspace.package]
