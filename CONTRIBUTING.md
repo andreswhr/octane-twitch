@@ -3,8 +3,8 @@
 Thanks for helping. This is a small project run by one person in their spare time, so please be patient with
 replies. The most useful things you can send, from easiest to hardest:
 
-1. **A report from your TV.** Octane has only been tested on webOS 10.3 (an LG C5). Telling us whether it works on
-   your model, even with a single line, helps a lot.
+1. **A report from your TV.** Octane has only been tested on webOS 10.3 (an LG C5) and on one Android 14 TV box.
+   Telling us whether it works on your model, even with a single line, helps a lot.
 2. **A bug report** with steps to reproduce it.
 3. **An idea** for something the app should do.
 4. **A pull request.**
@@ -13,9 +13,10 @@ replies. The most useful things you can send, from easiest to hardest:
 
 [Open an issue](../../issues/new/choose) and pick the bug report form. Please include:
 
-- your TV model and webOS version (in the TV's settings, under About This TV or TV Information),
+- your TV or box model and its webOS version (in the TV's settings, under About This TV or TV Information) or Android
+  version,
 - the Octane version (shown at the bottom of Settings),
-- whether the TV is rooted (Homebrew Channel) or in Developer Mode,
+- on an LG TV, whether it is rooted (Homebrew Channel) or in Developer Mode,
 - what you did, what you expected and what happened instead,
 - if you can reach the TV over SSH, logs or proxy status (see [Collecting logs](#collecting-logs) below).
 
@@ -24,6 +25,12 @@ Before opening one, have a quick look at the [open issues](../../issues) in case
 ### Collecting logs
 
 Tokens and signed stream URLs are never logged, though channel names and your Twitch login may appear (remove them if you prefer).
+
+**Android TV (with `adb`):**
+
+```sh
+adb logcat -d -s Octane
+```
 
 **Rooted TV (Homebrew Channel / root SSH):**
 
@@ -67,17 +74,20 @@ work that may not fit.
 3. Make the change, keeping it small and focused on one thing.
 4. Build and test (see below), ideally on a real TV.
 5. Push the branch to your fork and open a pull request against `main`. Describe what changes, why, and how you
-   tested it (TV model, webOS version).
+   tested it (TV or box model, webOS or Android version).
 
 Small fixes (typos, docs, an obvious bug) can go straight to a pull request without an issue.
 
 ### Building and testing
 
-The README's [Build](README.md#build) section lists the tools. In short:
+The README's [Build](README.md#build) and [Building for Android TV](README.md#building-for-android-tv) sections list the
+tools. In short:
 
 ```sh
 cargo test -p ot-core          # the platform-free core: runs on any PC
-sh tools/build-tv.sh           # cross-builds the TV app and packages the .ipk into out/ipk/
+sh tools/build-tv.sh           # cross-builds the webOS app and packages the .ipk into out/ipk/
+cargo check -p ot-android      # type-checks the Android library without the SDK
+sh android/build.sh            # builds the Android APK
 ```
 
 The cross-build currently works from Windows only (the linker wrappers are `.cmd` files). A Linux variant is welcome.
@@ -89,7 +99,8 @@ TV_HOST=<ssh-host> sh tools/tv/deploy.sh '{}'
 TV_HOST=<ssh-host> sh tools/tv/deploy.sh '{"channel":"<login>","mute":true}'
 ```
 
-The README lists more launch parameters. CI runs the core tests and builds the `.ipk` on every pull request.
+The README lists more launch parameters. CI runs the core tests, checks `ot-android` and builds the `.ipk` on every pull request. It does
+not build the APK, so run `sh android/build.sh` and try the change on a device if it touches Android.
 
 ### Code guidelines
 
