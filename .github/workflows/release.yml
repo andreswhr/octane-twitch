@@ -1,15 +1,55 @@
 name: Release
 
-# Push a tag such as v0.1.0 (the same version as Cargo.toml and appinfo.json) to publish its ipk.
+# Push a tag such as v0.1.0 (the same version as Cargo.toml and appinfo.json) to publish its ipk and its
+# signed APK together. Run by hand on a branch, it builds and signs everything and publishes nothing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the release key
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.OCTANE_KEYSTORE_B64 }}
+        run: |
+          umask 077
+          printf '%s' "$KS_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
+          [ -s "$RUNNER_TEMP/release.jks" ] || { echo "no release key"; exit 1; }
+      - uses: ./.github/actions/build-apk
+        env:
+          OCTANE_KEYSTORE: ${{ runner.temp }}/release.jks
+          OCTANE_KEYSTORE_PASS: ${{ secrets.OCTANE_KEYSTORE_PASS }}
+          OCTANE_KEY_PASS: ${{ secrets.OCTANE_KEYSTORE_PASS }}
+      - name: Check the signature and name the APK
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/release.jks"
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          grep -qF "versionName = \"$ver\"" android/app/build.gradle.kts || { echo "build.gradle.kts has another version"; exit 1; }
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          # The certificate of every APK published so far: Android refuses an update signed with another one.
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee certs.txt
+          grep -q 40a7b9cabf46427a8ea7b11069ea42e0b57efbc2b050ffe2adb3f97d3be44557 certs.txt
+          mkdir -p out/apk
+          cp "$apk" "out/apk/io.github.andreswhr.octane.twitch_${ver}_armeabi-v7a.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: out/apk/*.apk
+          if-no-files-found: error
+
   release:
+    needs: apk
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,18 +64,23 @@ jobs:
         shell: bash
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml version $ver"; exit 1; }
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml version $ver"; exit 1; }
           # appinfo.json is checked against Cargo.toml by tools/mkipk.py; the release notes come from CHANGELOG.md.
           grep -qF "## [$ver]" CHANGELOG.md || { echo "CHANGELOG.md has no ## [$ver] section"; exit 1; }
           grep -qF "\"$ver\"" .github/ISSUE_TEMPLATE/bug_report.yml || { echo "bug_report.yml still names another version"; exit 1; }
       - name: Build the ipk
         shell: bash
         run: OT_DEBUG_IPK=1 sh tools/build-tv.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out/apk
       - name: Publish the release
+        if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # The release notes are this version's section of CHANGELOG.md.
           awk -v v="## [${GITHUB_REF_NAME#v}]" 'index($0, v) == 1 {f = 1; next} /^## /{f = 0} f' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" out/ipk/*.ipk out/ipk/*.manifest.json --title "$GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" out/ipk/*.ipk out/ipk/*.manifest.json out/apk/*.apk --title "$GITHUB_REF_NAME" --notes-file notes.md

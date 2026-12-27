@@ -152,6 +152,11 @@ pub fn vod_master(tw: &Twitch, id: &str) -> Result<(String, String), (anyhow::Er
             }
         }
     };
+    if tw.account_first() {
+        if let Ok(r) = ask(false) {
+            return Ok(r);
+        }
+    }
     match ask(true) {
         Err((_, Failure::SubOnly | Failure::Forbidden)) if tw.auth.is_some() => ask(false),
         r => r,

@@ -97,6 +97,7 @@ impl Shell {
             if let Some(b) = params["fake_break"].as_array() {
                 player.proxy.set_fake_break(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
             }
+            player.proxy.set_told_target(params["target"].as_u64());
             player.proxy.set_fake_all(params["fake_all"].as_bool() == Some(true));
             if let Some(b) = params["fake_stuck"].as_array() {
                 player.proxy.set_fake_stuck(secs_opt(b.first().and_then(|v| v.as_f64())), secs_opt(b.get(1).and_then(|v| v.as_f64())));
@@ -172,6 +173,8 @@ impl Shell {
             }
         }
         app.apply_lang();
+        app.set_ads(&player);
+        app.tell_use_account(&catalog);
         let opens_something = ["channel", "profile", "search", "video", "clip", "tab"].iter().any(|k| !params[*k].is_null());
         app.update_start(&catalog, opens_something);
         if let Some(tab) = params["tab"].as_str() {
@@ -383,6 +386,7 @@ impl Shell {
         if let Some(t) = self.app.proxy_auth.take() {
             self.player.proxy.set_auth(t);
         }
+        self.app.set_ads(&self.player);
         self.app.tick(&mut self.player, &self.catalog, p, dt);
         self.player.flush(p);
         if self.caps.pointer {
@@ -463,6 +467,7 @@ impl Shell {
             "first_frame_ms": self.player.first_frame_ms,
             "buffering": self.player.buffering,
             "in_break": self.player.in_break(),
+            "behind_s": self.player.proxy.behind().as_secs_f64(),
             "waiting": self.player.waiting().map(|w| w.line(Instant::now())),
             "ui_fps": self.fps,
             "draw_calls": self.gfx.draw_calls,

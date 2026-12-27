@@ -44,6 +44,13 @@ pub struct State {
     pub fake_stuck: Option<(Duration, Duration)>,
     pub fake_error: Option<Duration>,
     pub allow_repeats: bool,
+    /// How far behind live the next session is handed out (zero: as it comes), and the playing one is now.
+    pub delay: Duration,
+    /// The next session plays the breaks too.
+    pub leave_ads: bool,
+    /// Test hook: see Timeline::told_target.
+    pub told_target: Option<u64>,
+    pub behind: Duration,
     pub error: Option<String>,
     /// Whether the published timeline is in a break (kept here: the session is lent to the refresher).
     pub in_break: bool,
@@ -66,6 +73,8 @@ pub struct State {
     pub high: bool,
     /// The signed-in account's token, used only for a subscribers-only stream (live.rs resolve).
     auth: Option<String>,
+    /// See Twitch::as_account.
+    as_account: bool,
     /// A past broadcast's media playlist served at /vod.m3u8 with an end added (live rewind: the broadcast's
     /// recording, which has none while it records), and whether the last one served still recorded.
     vod: String,
@@ -86,6 +95,7 @@ impl State {
         self.in_break = s.timeline.in_break();
         self.waiting = s.waiting();
         self.skipped = s.timeline.stats.skipped;
+        self.behind = s.delay.as_ref().map_or(Duration::ZERO, |d| d.behind());
     }
 }
 
@@ -112,6 +122,10 @@ impl State {
             fake_stuck: None,
             fake_error: None,
             allow_repeats: false,
+            delay: Duration::ZERO,
+            leave_ads: false,
+            told_target: None,
+            behind: Duration::ZERO,
             error: None,
             in_break: false,
             offline: false,
@@ -124,6 +138,7 @@ impl State {
             inf: String::new(),
             high: false,
             auth: None,
+            as_account: false,
             vod: String::new(),
             vod_recording: false,
             debug_log: None,
@@ -197,6 +212,11 @@ impl Proxy {
         self.state.lock().unwrap().auth = token;
     }
 
+    /// Whether streams are asked for with the account first, from the next switch on.
+    pub fn set_as_account(&self, on: bool) {
+        self.state.lock().unwrap().as_account = on;
+    }
+
     /// Stop serving the current live channel when leaving the player.
     pub fn stop(&self) {
         self.state.lock().unwrap().reset_live(None);
@@ -264,13 +284,14 @@ fn status_json(g: &State, s: &LiveSession, refreshing: bool) -> serde_json::Valu
     serde_json::json!({
         "login": s.login, "uptime_s": g.started.elapsed().as_secs(), "requests": g.requests,
         "generation": g.generation, "in_break": s.timeline.in_break(), "sketch": s.timeline.sketch(),
-        "main": x.main, "backup": x.backup, "recording": x.recording, "ads_dropped": x.ads_dropped, "starved": x.starved,
+        "main": x.main, "backup": x.backup, "recording": x.recording, "ads_dropped": x.ads_dropped, "ads_shown": x.ads_shown, "starved": x.starved,
         "breaks": x.breaks, "skipped": x.skipped, "waiting": s.waiting().map(|w| w.line(Instant::now())),
-        "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(),
+        "repeats": x.repeats, "main_quality": s.main.quality, "main_resets": s.main.resets(), "by_account": s.main.by_account,
         "backup_quality": s.backup_quality(), "backup_way": s.backup_way(),
         "playlist_seq": g.playlist_seq,
         "last_publish_age_s": g.last_publish.map(|t| t.elapsed().as_secs()),
         "refreshing": refreshing,
+        "delay": s.delay.as_ref().map(|d| serde_json::json!({ "behind_s": d.behind().as_secs_f64(), "late_ms": d.late, "jumped_ms": d.jumped, "records": d.records, "breaking": d.breaking })),
         "last_error": s.last_error, "error": g.error, "qualities": g.qualities.len(), "max_height": g.max_height,
     })
 }
@@ -285,15 +306,24 @@ fn refresher(mut tw: Twitch, st: Arc<Mutex<State>>, log: Log) {
         let init = {
             let mut g = st.lock().unwrap();
             tw.auth = g.auth.clone();
-            g.want.take().map(|login| (login, g.epoch, g.max_height, g.fake_break, g.fake_all, g.fake_stuck, g.fake_error, g.allow_repeats))
+            tw.as_account = g.as_account;
+            g.want.take().map(|login| (login, g.epoch, g.max_height, g.fake_break, g.fake_all, g.fake_stuck, g.fake_error, g.allow_repeats, g.delay))
         };
-        if let Some((login, want_epoch, max_height, fake_break, fake_all, fake_stuck, fake_error, allow_repeats)) = init {
+        if let Some((login, want_epoch, max_height, fake_break, fake_all, fake_stuck, fake_error, allow_repeats, delay)) = init {
             let mut s = LiveSession::new(&tw, &login, max_height);
             if let Some((from, len)) = fake_break {
                 let t = Instant::now() + from;
                 s.fake_break = Some((t, t + len));
             }
             s.fake_all = fake_all;
+            s.set_delay(delay);
+            {
+                let g = st.lock().unwrap();
+                if g.leave_ads {
+                    s.leave_ads();
+                }
+                s.timeline.told_target = g.told_target.or(s.timeline.told_target);
+            }
             let now = Instant::now();
             s.main.fake_stuck = fake_stuck.map(|(from, len)| (now + from, now + from + len));
             s.main.fake_error = fake_error.map(|at| now + at);
@@ -537,6 +567,22 @@ impl Proxy {
     /// Test hook: the made-up break is on every way, the backups too.
     pub fn set_fake_all(&self, on: bool) {
         self.state.lock().unwrap().fake_all = on;
+    }
+
+    /// From the next switch on: whether breaks are skipped, and how far behind live the stream is watched (zero: as it comes).
+    pub fn set_ads(&self, block: bool, delay: Duration) {
+        let mut g = self.state.lock().unwrap();
+        g.leave_ads = !block;
+        g.delay = delay;
+    }
+
+    pub fn set_told_target(&self, secs: Option<u64>) {
+        self.state.lock().unwrap().told_target = secs;
+    }
+
+    /// How far behind live the playing stream is handed out.
+    pub fn behind(&self) -> Duration {
+        self.state.lock().unwrap().behind
     }
 
     /// Test hooks (issue 1): see State.

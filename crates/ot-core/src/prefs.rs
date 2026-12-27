@@ -442,6 +442,12 @@ pub struct Prefs {
     // ---- Playback ----
     /// Remembered starting quality (`None` = Auto).
     pub remembered_quality: Option<QualityPref>,
+    /// Skip commercial breaks in live streams (Octane's own, default `true`; off: they play as Twitch sends them).
+    pub ad_blocking: bool,
+    /// With `ad_blocking`: live streams play [`AD_DELAY`] behind, so a break's clean picture is there in time (default `false`).
+    pub ad_delay: bool,
+    /// Signed in, streams and videos are asked for with the account (Octane's own, default `false`: as a guest).
+    pub use_account: bool,
     /// Show a brief toast when a commercial break is skipped (bolli default: `true`).
     pub ads_notice: bool,
     /// Show mature-content warning before playing mature channels (bolli default: `false`, i.e. `skipGate = true`).
@@ -489,6 +495,9 @@ pub struct Prefs {
     pub favorites_all_row: bool,
 }
 
+/// How far behind live `ad_delay` plays: long enough for the broadcast's recording to have a break's seconds.
+pub const AD_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Default for Prefs {
     fn default() -> Self {
         Self {
@@ -500,6 +509,9 @@ impl Default for Prefs {
             clock_format: ClockFormat::H24,
 
             remembered_quality: None,
+            ad_blocking: true,
+            ad_delay: false,
+            use_account: false,
             ads_notice: true,
             mature_warning: false,
             start_dim: true,
@@ -536,6 +548,11 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    /// How far behind live a stream plays.
+    pub fn live_delay(&self) -> std::time::Duration {
+        if self.ad_blocking && self.ad_delay { AD_DELAY } else { std::time::Duration::ZERO }
+    }
+
     /// Returns `<dir>/prefs.json`.
     pub fn path(dir: &Path) -> PathBuf {
         dir.join(FILE_NAME)
@@ -571,6 +588,9 @@ impl Prefs {
             field!(button_style);
             field!(clock_format);
             field!(remembered_quality);
+            field!(ad_blocking);
+            field!(ad_delay);
+            field!(use_account);
             field!(ads_notice);
             field!(mature_warning);
             field!(start_dim);
@@ -671,6 +691,8 @@ mod tests {
         assert_eq!(p.start_page, StartPage::Home);
         assert_eq!(p.history_mode, HistoryMode::Favorites);
         assert_eq!(p.remembered_quality, None);
+        assert!(p.ad_blocking && !p.ad_delay && !p.use_account);
+        assert!(p.live_delay().is_zero());
         assert!(p.ads_notice);
         assert!(!p.mature_warning);
         assert!(p.start_dim);
@@ -772,6 +794,13 @@ mod tests {
         assert!(!loaded.claim_points_bonus);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_delay_needs_ad_blocking() {
+        let p = Prefs { ad_delay: true, ..Prefs::default() };
+        assert_eq!(p.live_delay(), AD_DELAY);
+        assert!(Prefs { ad_blocking: false, ..p }.live_delay().is_zero());
     }
 
     #[test]

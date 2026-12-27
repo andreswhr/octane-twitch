@@ -1,0 +1,26 @@
+name: Build the Android APK
+description: Installs the Android toolchain and runs android/build.sh (signed when the OCTANE_* variables are set)
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: armv7-linux-androideabi
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "21"
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: "9.9.3"
+    - shell: bash
+      run: cargo install cargo-ndk --version 4.1.2 --locked
+    - name: Install the SDK and NDK the build asks for
+      shell: bash
+      run: |
+        # (yes ends with SIGPIPE: only sdkmanager's own result counts)
+        set +o pipefail
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+    - shell: bash
+      run: RELEASE=1 ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865" sh android/build.sh

@@ -35,6 +35,8 @@ pub struct MediaPlaylist {
     pub ad_daterange: bool,
     /// Seconds of the commercial break still to come after the newest segment (bolli ads.ts breakLeft; None: not told).
     pub break_left: Option<f64>,
+    /// Seconds from the broadcast's start to the first segment (Twitch's own tag; None: not told).
+    pub elapsed: Option<f64>,
 }
 
 /// Value of `name` in an attribute list (`A=1,B="x,y"`).
@@ -164,6 +166,8 @@ pub fn parse_media(text: &str, base: &str, ad_class: &str) -> MediaPlaylist {
             p.media_sequence = seq;
         } else if let Some(v) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
             p.target_duration = v.parse().unwrap_or(6.0);
+        } else if let Some(v) = line.strip_prefix("#EXT-X-TWITCH-ELAPSED-SECS:") {
+            p.elapsed = v.parse().ok();
         } else if let Some(v) = line.strip_prefix("#EXT-X-MAP:") {
             let uri = attr(v, "URI").map(|u| resolve(base, u)).unwrap_or_default();
             map = Some(format!("#EXT-X-MAP:URI=\"{uri}\""));

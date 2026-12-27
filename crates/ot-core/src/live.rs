@@ -1,9 +1,10 @@
 //! Upstream pollers and the session that keeps a [`Timeline`] fed.
 
 use crate::config::Way;
+use crate::delay::{date_of, Delay};
 use crate::hls::{self, Segment};
 use crate::i18n::{tr, trf};
-use crate::timeline::Timeline;
+use crate::timeline::{Source, Timeline};
 use crate::twitch::Twitch;
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,8 @@ const STALL: Duration = Duration::from_secs(12);
 const RECORDING_POLL: Duration = Duration::from_secs(5);
 /// Backoff after a recording lookup fails or the channel has no live recording.
 const RECORDING_RETRY: Duration = Duration::from_secs(30);
+/// The same for a delayed session: each second it is known sooner is one less of delay needed.
+const RECORDING_POLL_DELAYED: Duration = Duration::from_secs(3);
 
 /// Which segments of a fetched playlist are new. Pure: see the tests.
 ///
@@ -28,6 +31,8 @@ pub struct Cursor {
     /// Set when the cursor was dropped on a running upstream: the next join is a discontinuity.
     pub rejoin: bool,
     pub resets: u32,
+    /// Joins take the whole playlist (a delayed session plays from further back).
+    pub deep: bool,
 }
 
 impl Cursor {
@@ -46,6 +51,7 @@ impl Cursor {
             }
         }
         let mut new: Vec<Segment> = match self.next_seq {
+            None if self.deep => segments,
             None => {
                 let n = segments.len();
                 segments.into_iter().skip(n.saturating_sub(JOIN_SEGMENTS)).collect()
@@ -88,6 +94,10 @@ pub struct Upstream {
     pub fake_error: Option<Instant>,
     /// When the commercial break in the playlist ends, as its newest segments told it.
     break_ends: Option<Instant>,
+    /// When the broadcast began (ms), by the segments' dates and Twitch's elapsed time.
+    origin: Option<u64>,
+    /// The playing master was asked for with the account.
+    pub by_account: bool,
 }
 
 /// A commercial break every way has, no clean picture meanwhile (bolli session.ts BreakLeft).
@@ -131,6 +141,8 @@ impl Upstream {
             stuck_text: None,
             fake_error: None,
             break_ends: None,
+            origin: None,
+            by_account: false,
         }
     }
 
@@ -142,7 +154,7 @@ impl Upstream {
         // (the signed-in viewer's list for Twitch's 1440p, asked at the same time: bolli session.ts HighList)
         let high = self.high && tw.auth.is_some();
         let way = self.way.clone();
-        let (vs, extra) = std::thread::scope(|sc| {
+        let (vs, extra, by_account) = std::thread::scope(|sc| {
             let account = high.then(|| {
                 sc.spawn(|| -> anyhow::Result<Vec<hls::Variant>> {
                     let t = tw.live_token_as(login, &way.player_type, &way.platform, false)?;
@@ -152,14 +164,15 @@ impl Upstream {
             });
             let guest = self.resolve_guest(tw, login);
             let account = account.and_then(|h| h.join().ok()).and_then(|r| r.ok()).unwrap_or_default();
-            guest.map(|vs| {
+            guest.map(|(vs, by_account)| {
                 let extra = hls::extra_variants(&vs, &account);
-                (hls::merged(&vs, &extra), extra.len())
+                (hls::merged(&vs, &extra), extra.len(), by_account)
             })
         })?;
         let v = hls::pick(&vs, self.max_height).ok_or_else(|| anyhow::anyhow!("master without variants"))?;
         self.playing_high = extra > 0 && v.codecs.starts_with("hev");
         self.extra = extra;
+        self.by_account = by_account;
         self.inf = format!("BANDWIDTH={},RESOLUTION={}x{},CODECS=\"{}\",FRAME-RATE={:.3}", v.bandwidth.max(1), v.width, v.height, v.codecs, v.fps);
         self.quality = v.name.clone();
         self.variants = vs.iter().filter(|v| v.height > 0).map(|v| (v.name.clone(), v.height)).collect();
@@ -169,8 +182,19 @@ impl Upstream {
         Ok(())
     }
 
-    /// The guest's master (or the account's for a subscribers-only stream): its variants.
-    fn resolve_guest(&self, tw: &Twitch, login: &str) -> anyhow::Result<Vec<hls::Variant>> {
+    /// The guest's master (or the account's: asked for so, or for a subscribers-only stream): its variants, and whether it is the account's.
+    fn resolve_guest(&self, tw: &Twitch, login: &str) -> anyhow::Result<(Vec<hls::Variant>, bool)> {
+        let account = || -> anyhow::Result<(Vec<hls::Variant>, bool)> {
+            let t = tw.live_token_as(login, &self.way.player_type, &self.way.platform, false)?;
+            let url = tw.live_master_url(login, &t);
+            Ok((hls::parse_master(&tw.get(&url)?, &url), true))
+        };
+        // (main only: a backup is there for the breaks, no account needed. Refused, say an old sign-in: as a guest)
+        if self.high && tw.account_first() {
+            if let Ok(vs) = account() {
+                return Ok(vs);
+            }
+        }
         let t = tw.live_token(login, &self.way.player_type, &self.way.platform)?;
         let master_url = tw.live_master_url(login, &t);
         let (master_url, master) = match tw.get(&master_url) {
@@ -178,14 +202,11 @@ impl Upstream {
             // Subscribers only (usher 403 unauthorized_entitlements): the guest's token cannot have it, the
             // account's may (bolli session.ts: asked again signed in, as the past broadcasts are).
             Err(e) if tw.auth.is_some() && crate::gate::classify_error(&e, false) == crate::gate::Failure::SubOnly => {
-                let t = tw.live_token_as(login, &self.way.player_type, &self.way.platform, false)?;
-                let url = tw.live_master_url(login, &t);
-                let m = tw.get(&url)?;
-                (url, m)
+                return account();
             }
             Err(e) => return Err(e),
         };
-        Ok(hls::parse_master(&master, &master_url))
+        Ok((hls::parse_master(&master, &master_url), false))
     }
 
     /// The segments not handed out before (oldest first). The URL is only asked again on an error or
@@ -220,6 +241,9 @@ impl Upstream {
             self.stuck_text = Some(text.clone());
         }
         let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
+        if let (Some(e), Some(at), false) = (p.elapsed, p.segments.first().map(date_of).filter(|at| *at > 0), p.segments.iter().any(|s| s.is_ad(&tw.cfg.live_title))) {
+            self.origin = at.checked_sub((e * 1000.0) as u64);
+        }
         let new = self.cursor.select(p.segments);
         // (only as segments come: a playlist asked twice would push the end back)
         if !new.is_empty() {
@@ -395,6 +419,10 @@ fn redact_urls(msg: &str) -> String {
         .join(" ")
 }
 
+/// The target duration a delayed session tells (s). webOS asks again every 1-3 s with it, where a recording's chunk makes
+/// it 10 s. ExoPlayer gives a playlist up after 3.5 times this without a new segment, and those chunks come 10 s apart.
+const TOLD_DELAYED: u64 = if cfg!(target_os = "android") { 5 } else { 3 };
+
 /// Main + backup upstreams of one channel feeding one timeline.
 pub struct LiveSession {
     pub login: String,
@@ -411,6 +439,10 @@ pub struct LiveSession {
     pub fake_break: Option<(Instant, Instant)>,
     /// Test hook: the made-up break is on every way.
     pub fake_all: bool,
+    /// Watched a little behind live (delay.rs; None: as it comes).
+    pub delay: Option<Delay>,
+    /// Breaks are skipped (false: main as Twitch sends it, ads and all).
+    block: bool,
 }
 
 impl LiveSession {
@@ -429,6 +461,25 @@ impl LiveSession {
             last_error: None,
             fake_break: None,
             fake_all: false,
+            delay: None,
+            block: true,
+        }
+    }
+
+    /// Play the breaks too (before the first refresh): main alone, nothing dropped and nothing in its place.
+    pub fn leave_ads(&mut self) {
+        self.block = false;
+        self.backups.clear();
+    }
+
+    /// Hand the stream out this much behind live (before the first refresh; zero: as it comes).
+    pub fn set_delay(&mut self, by: Duration) {
+        self.delay = (!by.is_zero()).then(|| Delay::new(by));
+        self.main.cursor.deep = self.delay.is_some();
+        // (the TV's player then asks every 1-3 s instead of every 10 s once a recording's chunk is in: measured on webOS)
+        self.timeline.told_target = self.delay.as_ref().map(|_| TOLD_DELAYED);
+        for b in &mut self.backups {
+            b.cursor.deep = self.delay.is_some();
         }
     }
 
@@ -441,6 +492,44 @@ impl LiveSession {
         let variants = hls::parse_master(&master_text, &master_url);
         let v = hls::pick(&variants, max_height).ok_or_else(|| "recording: master without variants".to_string())?;
         Ok(v.uri.clone())
+    }
+
+    /// A delayed session's refresh: what came is held, and what is due goes to the timeline.
+    fn refresh_delayed(&mut self, tw: &Twitch, main_new: Vec<Segment>, backup_new: Vec<Segment>) {
+        let live_title = &tw.cfg.live_title;
+        let Some(mut d) = self.delay.take() else { return };
+        let ads = main_new.iter().filter(|s| s.is_ad(live_title)).count();
+        self.timeline.stats.ads_dropped += ads as u64;
+        d.feed(main_new, Source::Main, live_title, Instant::now());
+        d.feed(backup_new, Source::Backup, live_title, Instant::now());
+        let now = Instant::now();
+        if d.wants_recording(now) && self.recording.can_poll(now) {
+            let (login, max_height) = (self.login.clone(), self.main.max_height);
+            let got = self.recording.fetch_playlist(
+                now,
+                || Self::resolve_recording_url(tw, &login, max_height),
+                |u| tw.get(u).map_err(|e| format!("recording: {}", redact_urls(&format!("{e:#}")))),
+            );
+            match got {
+                Ok((url, text)) => {
+                    self.recording.next_poll = Some(now + RECORDING_POLL_DELAYED);
+                    let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
+                    if p.ended {
+                        self.recording.forget_url();
+                        d.records = false;
+                    } else {
+                        d.feed_recording(p.segments, self.main.origin, Instant::now());
+                    }
+                }
+                Err(msg) => {
+                    self.last_error = Some(msg);
+                    d.records = false;
+                }
+            }
+        }
+        let due = d.due(Instant::now());
+        self.timeline.put_due(&due, d.breaking, d.waiting);
+        self.delay = Some(d);
     }
 
     /// Polls the live recording if due; returns true if recording chunks were added to the timeline.
@@ -525,6 +614,12 @@ impl LiveSession {
             Err(e) => {
                 let msg = format!("{e:#}");
                 let off = msg.contains("Can not find channel") || msg.contains("offline or no token");
+                if self.delay.as_ref().is_some_and(|d| !off || !d.over(Instant::now())) {
+                    // What is held still plays: only the live edge is missing a turn.
+                    self.last_error = Some(format!("main: {msg}"));
+                    self.refresh_delayed(tw, Vec::new(), backup_r.unwrap_or_else(|| Ok(Vec::new())).unwrap_or_default());
+                    return if self.timeline.segments().is_empty() { Err(e) } else { Ok(()) };
+                }
                 if !self.timeline.in_break() || off {
                     return Err(e);
                 }
@@ -538,6 +633,10 @@ impl LiveSession {
             for s in &mut main_new {
                 s.title = "FAKE-AD".into(); // test hook: a simulated mid-roll
             }
+        }
+        if !self.block {
+            self.timeline.stats.ads_shown += main_new.iter().filter(|s| s.is_ad(&live_title)).count() as u64;
+            main_new.iter_mut().for_each(|s| s.title.clone_from(&live_title));
         }
         let breaking = self.main_breaking(&main_new, &live_title);
         let mut backup_new = Vec::new();
@@ -560,6 +659,10 @@ impl LiveSession {
                     self.rotate_backup();
                 }
             }
+        }
+        if self.delay.is_some() {
+            self.refresh_delayed(tw, main_new, backup_new);
+            return Ok(());
         }
         if let Some(e) = main_err {
             if backup_new.iter().any(|s| !s.is_ad(&live_title)) {
@@ -592,7 +695,8 @@ impl LiveSession {
     }
 
     fn main_breaking(&self, main_new: &[Segment], live_title: &str) -> bool {
-        main_new.iter().any(|s| s.is_ad(live_title)) || (main_new.is_empty() && self.timeline.in_break())
+        let under_way = self.delay.as_ref().map_or(self.timeline.in_break(), |d| d.breaking);
+        main_new.iter().any(|s| s.is_ad(live_title)) || (main_new.is_empty() && under_way)
     }
 
     /// The break the viewer waits out (None: there is a picture).

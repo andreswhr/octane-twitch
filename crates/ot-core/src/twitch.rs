@@ -15,6 +15,8 @@ pub struct Twitch {
     device_id: String,
     /// OAuth token of the signed-in account (None: guest).
     pub auth: Option<String>,
+    /// Streams and videos are asked for with the account first (false: as a guest, the account only where it is needed).
+    pub as_account: bool,
 }
 
 #[derive(Clone)]
@@ -45,7 +47,11 @@ pub struct LiveStream {
 impl Twitch {
     pub fn new(cfg: Config, device_id: Option<String>) -> Twitch {
         let agent = http::agent(&cfg.user_agent);
-        Twitch { cfg, agent, device_id: device_id.unwrap_or_else(|| random_id(32)), auth: None }
+        Twitch { cfg, agent, device_id: device_id.unwrap_or_else(|| random_id(32)), auth: None, as_account: false }
+    }
+
+    pub fn account_first(&self) -> bool {
+        self.as_account && self.auth.is_some()
     }
 
     pub fn device_id(&self) -> &str {

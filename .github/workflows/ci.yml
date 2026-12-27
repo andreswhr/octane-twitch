@@ -43,3 +43,10 @@ jobs:
         with:
           name: ipk
           path: out/ipk/*.ipk
+
+  apk:
+    # Unsigned: the release key is only used by release.yml.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-apk

@@ -109,6 +109,8 @@ struct Shown {
 pub struct ChatPanel {
     stop: Arc<AtomicBool>,
     rx: Receiver<Up>,
+    /// A stream watched behind live: what came waits for its picture (since when it came).
+    held: VecDeque<(Instant, Up)>,
     out: Sender<String>,
     /// Whether this account can post to the chat from the TV (its token has chat:edit); None while asked.
     pub can_send: Option<bool>,
@@ -133,6 +135,7 @@ impl ChatPanel {
         ChatPanel {
             stop,
             rx,
+            held: VecDeque::new(),
             out,
             can_send: None,
             replay: None,
@@ -438,22 +441,44 @@ impl ChatPanel {
     }
 
     /// Takes what came in (a few hundred at most: the oldest are skipped as Twitch's app does when too many come).
-    pub fn tick(&mut self) {
+    /// `behind`: how far behind live the picture is; the others' lines wait as long (not the viewer's own, nor notices).
+    pub fn tick(&mut self, behind: std::time::Duration) {
         while let Ok(up) = self.rx.try_recv() {
-            match up {
-                Up::Line(l) => self.push(l),
-                Up::Avatars(m) => {
-                    self.avatars.extend(m);
-                    if self.avatars.len() > MAX_AVATARS {
-                        let active: HashSet<&str> = self.shown.iter().map(|s| s.line.user.as_str()).collect();
-                        self.avatars.retain(|k, _| active.contains(k.as_str()));
-                    }
-                }
-                Up::CanSend(b) => self.can_send = Some(b),
-                Up::Delete(id) => self.shown.retain(|s| s.line.id != id),
-                Up::Clear(Some(login)) => self.shown.retain(|s| s.line.login != login || s.line.system),
-                Up::Clear(None) => self.shown.retain(|s| s.line.system && s.line.id.is_empty()),
+            let waits = match &up {
+                Up::Line(l) => !l.id.is_empty(),
+                Up::Delete(_) | Up::Clear(_) => true,
+                _ => false,
+            };
+            if waits && !behind.is_zero() {
+                self.held.push_back((Instant::now(), up));
+            } else {
+                self.take(up);
             }
+        }
+        while self.held.front().is_some_and(|(came, _)| came.elapsed() >= behind) {
+            if let Some((_, mut up)) = self.held.pop_front() {
+                if let Up::Line(l) = &mut up {
+                    l.came = Instant::now();
+                }
+                self.take(up);
+            }
+        }
+    }
+
+    fn take(&mut self, up: Up) {
+        match up {
+            Up::Line(l) => self.push(l),
+            Up::Avatars(m) => {
+                self.avatars.extend(m);
+                if self.avatars.len() > MAX_AVATARS {
+                    let active: HashSet<&str> = self.shown.iter().map(|s| s.line.user.as_str()).collect();
+                    self.avatars.retain(|k, _| active.contains(k.as_str()));
+                }
+            }
+            Up::CanSend(b) => self.can_send = Some(b),
+            Up::Delete(id) => self.shown.retain(|s| s.line.id != id),
+            Up::Clear(Some(login)) => self.shown.retain(|s| s.line.login != login || s.line.system),
+            Up::Clear(None) => self.shown.retain(|s| s.line.system && s.line.id.is_empty()),
         }
     }
 }
