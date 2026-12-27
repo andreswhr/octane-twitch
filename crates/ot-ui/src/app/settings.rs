@@ -21,6 +21,16 @@ impl App {
         i18n::set(self.prefs.language.resolve(self.sys_lang));
     }
 
+    /// Settings' Ad Blocking, Stream Delay and Watch with Your Account, for the next stream opened.
+    pub fn set_ads(&self, player: &Player) {
+        player.proxy.set_ads(self.prefs.ad_blocking, self.prefs.live_delay());
+        player.proxy.set_as_account(self.prefs.use_account);
+    }
+
+    pub fn tell_use_account(&self, catalog: &Catalog) {
+        catalog.ask(Ask::AsAccount(self.prefs.use_account));
+    }
+
     pub(super) fn save_sign_in(&mut self) {
         let Some((token, login)) = self.auth_token.as_deref().zip(self.account.as_deref()) else { return };
         if let Err(e) = ot_core::profile::save(&self.data_dir, token, login) {
@@ -85,7 +95,13 @@ impl App {
                 self.qpick = None;
             }
             Set::Mature if flip => self.prefs.mature_warning = !self.prefs.mature_warning,
-            Set::AdsNotice if flip => self.prefs.ads_notice = !self.prefs.ads_notice,
+            Set::AdBlocking if flip => self.prefs.ad_blocking = !self.prefs.ad_blocking,
+            Set::AdDelay if flip && self.prefs.ad_blocking => self.prefs.ad_delay = !self.prefs.ad_delay,
+            Set::UseAccount if flip && self.account.is_some() => {
+                self.prefs.use_account = !self.prefs.use_account;
+                self.tell_use_account(catalog);
+            }
+            Set::AdsNotice if flip && self.prefs.ad_blocking => self.prefs.ads_notice = !self.prefs.ads_notice,
             Set::StartDim if flip => self.prefs.start_dim = !self.prefs.start_dim,
             Set::KeepPreview if flip => self.prefs.keep_preview = !self.prefs.keep_preview,
             Set::PipOnBack if flip && self.caps.movable_video => self.prefs.pip_on_back = !self.prefs.pip_on_back,
@@ -223,7 +239,29 @@ impl App {
             } else {
                 tr("Mature content plays at once; Twitch's age and region restrictions still apply.").into()
             }),
+            Set::AdBlocking => (tr("Ad Blocking"), on(self.prefs.ad_blocking), if self.prefs.ad_blocking {
+                tr("Commercial breaks in live streams are skipped.").into()
+            } else {
+                tr("Commercial breaks in live streams play as Twitch sends them.").into()
+            }),
+            Set::AdDelay | Set::AdsNotice if !self.prefs.ad_blocking => {
+                (if s == Set::AdDelay { tr("Stream Delay") } else { tr("Ads Skipped Notice") }, on(false), tr("Needs Ad Blocking.").into())
+            }
+            Set::AdDelay => (tr("Stream Delay"), on(self.prefs.ad_delay), if self.prefs.ad_delay {
+                tr("Live streams play 30 seconds late, so breaks are skipped more smoothly.").into()
+            } else {
+                tr("Live streams play as they come; a break can stop the picture for a moment.").into()
+            }),
             Set::AdsNotice => (tr("Ads Skipped Notice"), on(self.prefs.ads_notice), if self.prefs.ads_notice { tr("A short notice shows each time a commercial break is skipped.").into() } else { tr("Commercial breaks are skipped without a notice.").into() }),
+            Set::UseAccount => (tr("Watch with Your Account"), on(self.prefs.use_account && self.account.is_some()), if self.account.is_none() {
+                tr("Sign in to use it. Streams and videos are requested as a guest.").into()
+            } else if !self.prefs.use_account {
+                tr("Streams and videos are requested as a guest, unless they need your account.").into()
+            } else if self.prefs.ad_blocking {
+                tr("Your subscriptions and Turbo count, but Twitch could tell that you skip ads.").into()
+            } else {
+                tr("Streams and videos are requested with your account: subscriptions and Turbo count.").into()
+            }),
             // bolli settings.ts DIM.
             Set::StartDim => (tr("Start Dim"), on(self.prefs.start_dim), if self.prefs.start_dim {
                 tr("A player opens with its info over a dimmed picture for a moment, as in Twitch's TV app.").into()
@@ -310,33 +348,48 @@ impl App {
         let btex = self.glass_bg.tex_id();
         self.orbs.draw(g, 0.95, &acc);
         t.draw(g, tr("Settings"), LEFT, 150.0, 52, Weight::Bold, TEXT);
-        let (rh, top) = (104.0, 240.0);
-        let scroll = (self.set_focus as f32 - 5.0).max(0.0) * rh;
+        // Rows in groups, each under its subtitle; the focused row stops at the same height while the list scrolls.
+        let (rh, sub, top, stop) = (104.0_f32, 62.0_f32, 224.0_f32, 740.0_f32);
+        let mut ys = [0.0; SETTINGS.len()];
+        let mut end = top;
+        for (y, s) in ys.iter_mut().zip(SETTINGS) {
+            if settings_group(s).is_some() {
+                end += sub;
+            }
+            *y = end;
+            end += rh;
+        }
+        let scroll = (ys[self.set_focus] - stop).max(0.0);
         for (i, s) in SETTINGS.iter().enumerate() {
-            let y = top + i as f32 * rh - scroll;
-            if y < 200.0 {
+            let y = ys[i] - scroll;
+            if let Some(name) = settings_group(*s).filter(|_| y - sub >= top) {
+                t.draw(g, name, LEFT, y - 44.0, 26, Weight::Bold, MUTED);
+            }
+            if y < top {
                 continue;
             }
             let (title, value, line) = self.setting_text(*s);
             let focused = !self.in_menu && self.set_focus == i;
-            let w = 1300.0;
-            self.hit(LEFT, y, w, rh - 14.0, Hit::Setting(i));
+            // (what belongs to Ad Blocking sits under it, set in)
+            let inset = if matches!(s, Set::AdDelay | Set::AdsNotice) { 48.0 } else { 0.0 };
+            let (left, w) = (LEFT + inset, 1300.0 - inset);
+            self.hit(left, y, w, rh - 14.0, Hit::Setting(i));
             if focused {
-                glass::lglass_accent(g, LEFT, y, w, rh - 14.0, 22.0, 0.96, &acc);
+                glass::lglass_accent(g, left, y, w, rh - 14.0, 22.0, 0.96, &acc);
             } else {
-                glass::lglass_liquid(g, btex, LEFT, y, w, rh - 14.0, 22.0, 0.9, 0.25, (i % 4) as i32, self.time_s, &acc);
+                glass::lglass_liquid(g, btex, left, y, w, rh - 14.0, 22.0, 0.9, 0.25, (i % 4) as i32, self.time_s, &acc);
             }
             let fg = if focused { acc.fg } else { TEXT };
-            t.draw(g, title, LEFT + 32.0, y + 12.0, 28, Weight::Bold, fg);
+            t.draw(g, title, left + 32.0, y + 12.0, 28, Weight::Bold, fg);
             let line = t.fit(&line, 22, Weight::Regular, w - 360.0);
-            t.draw(g, &line, LEFT + 32.0, y + 52.0, 22, Weight::Regular, if focused { fg } else { MUTED });
+            t.draw(g, &line, left + 32.0, y + 52.0, 22, Weight::Regular, if focused { fg } else { MUTED });
             if !value.is_empty() {
                 let v = if matches!(s, Set::Version | Set::Profile | Set::Updates) { value } else { format!("‹  {value}  ›") };
                 let vw = t.measure(&v, 26, Weight::Bold);
-                t.draw(g, &v, LEFT + w - 32.0 - vw, y + 28.0, 26, Weight::Bold, fg);
+                t.draw(g, &v, left + w - 32.0 - vw, y + 28.0, 26, Weight::Bold, fg);
                 if matches!(s, Set::Accent) {
                     // the colour itself beside its name (Stremio Origin draws its swatches)
-                    let (cx, cy) = (LEFT + w - 32.0 - vw - 26.0, y + 45.0);
+                    let (cx, cy) = (left + w - 32.0 - vw - 26.0, y + 45.0);
                     g.circle(cx, cy, 13.0, 0xffff_ffff);
                     g.circle(cx, cy, 11.0, acc.acc);
                 }

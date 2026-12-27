@@ -37,6 +37,8 @@ pub struct Stats {
     pub backup: u64,
     pub recording: u64,
     pub ads_dropped: u64,
+    /// Handed out as they came (breaks are not skipped).
+    pub ads_shown: u64,
     /// Refreshes during a break in which no clean segment was available (the player waits).
     pub starved: u64,
     pub breaks: u64,
@@ -77,8 +79,12 @@ pub struct Timeline {
     starved_last: bool,
     /// A dropped repeat began a discontinuity: the next segment appended carries it.
     disc_pending: bool,
+    /// A delayed session's break at the live edge (counted once).
+    live_break: bool,
     /// Test hook (issue 1): repeats are appended as 0.1.0 did.
     pub allow_repeats: bool,
+    /// Test hook: the target duration told, whatever the segments' (how often the player asks again).
+    pub told_target: Option<u64>,
     pub stats: Stats,
 }
 
@@ -102,7 +108,9 @@ impl Timeline {
             last_recording_span_ms: 0,
             starved_last: false,
             disc_pending: false,
+            live_break: false,
             allow_repeats: false,
+            told_target: None,
             stats: Stats::default(),
         }
     }
@@ -183,6 +191,11 @@ impl Timeline {
                 }
             }
         }
+        self.put(s, src);
+        true
+    }
+
+    fn put(&mut self, s: &Segment, src: Source) {
         let pending = std::mem::take(&mut self.disc_pending);
         let disc = match &self.last {
             None => false,
@@ -209,7 +222,27 @@ impl Timeline {
                 self.segs[0].discontinuity = false;
             }
         }
-        true
+    }
+
+    /// What a delayed session hands out (delay.rs: put in order there, nothing is dropped here).
+    pub fn put_due(&mut self, due: &[(Segment, Source)], breaking: bool, waiting: bool) {
+        if breaking && !std::mem::replace(&mut self.live_break, breaking) {
+            self.stats.breaks += 1;
+            self.unskipped = true;
+        }
+        self.live_break = breaking;
+        for (s, src) in due {
+            self.put(s, *src);
+            self.in_break = *src != Source::Main;
+            if self.in_break {
+                self.skip();
+            }
+        }
+        self.in_break |= waiting;
+        self.dry = if waiting { DRY } else { 0 };
+        if waiting {
+            self.stats.starved += 1;
+        }
     }
 
     /// One refresh: the new segments of each upstream (oldest first). `live_title`: see hls::Segment::is_ad.
@@ -288,7 +321,7 @@ impl Timeline {
     pub fn render(&self) -> String {
         let mut out = format!(
             "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:{}\n#EXT-X-DISCONTINUITY-SEQUENCE:{}\n",
-            self.target_duration, self.first_seq, self.disc_seq
+            self.told_target.unwrap_or(self.target_duration), self.first_seq, self.disc_seq
         );
         let mut cur_map: Option<&String> = None;
         for (i, s) in self.segs.iter().enumerate() {

@@ -13,7 +13,7 @@
   <a href="https://ko-fi.com/andreswhr"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white"></a>
 </p>
 
-Native ad-free Twitch client for LG webOS TVs and [Android TV / Google TV](#android-tv--google-tv), written in Rust with its own OpenGL ES 2.0 interface (no browser or WebView). Live stream ad breaks are skipped using a local HLS proxy.
+Native ad-free Twitch client for LG webOS TVs and [Android TV / Google TV](#android-tv--google-tv), written in Rust with its own OpenGL ES 2.0 interface (no browser or WebView). Live stream ad breaks are skipped using a local HLS proxy, [as far as Twitch allows today](#how-are-ads-skipped).
 
 > Unofficial project. Not affiliated with, endorsed by, or sponsored by Twitch or Amazon.
 
@@ -25,7 +25,7 @@ low memory use (about 50 MB while browsing).
 
 ## Features
 
-- **Live streams, VODs, and clips**: ad-free live playback via a local HLS proxy (with optional "Ad break skipped" notice), VOD playback with seek bar, resume position, muted-segment indicators and a "Skip Muted Part" shortcut, clips with "Watch Full Video", and an in-app Picture-in-Picture mini-player (webOS 5+ and Android TV) so you can browse channels without stopping playback.
+- **Live streams, VODs, and clips**: live playback with ad breaks skipped via a local HLS proxy (with an optional "Ad break skipped" notice and an optional [30-second delay](#how-are-ads-skipped) that covers breaks better), VOD playback with seek bar, resume position, muted-segment indicators and a "Skip Muted Part" shortcut, clips with "Watch Full Video", and an in-app Picture-in-Picture mini-player (webOS 5+ and Android TV) so you can browse channels without stopping playback.
 - **Download to your phone (LAN)**: scan a QR code from Settings › Download from Phone or a VOD/clip's Options to download VODs (as an `.m3u8` playlist straight from Twitch or a single file relayed through the TV) and clips on a phone on your local network; the temporary server only runs while the QR page is open.
 - **Live rewind**: press Left on a live stream to go back into the broadcast's recording, with its own seek bar and chat replay; moving to the end returns to live. Broadcasts that are still live can also be opened from their channel page at any point.
 - **Chat**: live chat and synchronized VOD chat replay, Twitch/7TV/BTTV/FFZ static and animated emotes, badges, Twemoji, and sending chat messages via the TV system keyboard.
@@ -36,7 +36,7 @@ low memory use (about 50 MB while browsing).
 - **Local Favorites and Watch History**: local Favorites tab (Continue Watching, Live Now, All Favorites, Latest Broadcasts) and an optional dedicated Watch History tab. Hold OK on any channel tile to add or remove a favorite, reorder favorites, or remove an entry from history. Optional Favorites Previews play a past broadcast in its tile.
 - **Content warnings**: mature content gate (configurable in Settings) and unavailable or restricted playback notices.
 - **Browse and Search**: Home, category Browse grid, channel pages (profile info, a live or latest-video preview, past broadcasts, clips), and Search with on-screen keyboard, recent searches, live suggestions, and channel/video/category results. What a tile opens is fetched ahead while focus rests on it, so it opens at once.
-- **Settings**: start page, accent color, UI language (English, Spanish, and beta Russian and French; follows the TV by default), button style (Icons or Text), notices, chat and history options. Every row is described in [docs/SETTINGS.md](docs/SETTINGS.md).
+- **Settings**: start page, accent color, UI language (English, Spanish, and beta Russian and French; follows the TV by default), button style (Icons or Text), ad blocking, notices, chat and history options. Every row is described in [docs/SETTINGS.md](docs/SETTINGS.md).
 - **Remote control**: D-pad remotes, the Magic Remote's pointer and scroll wheel (the cursor hides over the player after a few seconds), and the media keys (Play, Pause, Fast forward, Rewind). The TV's screensaver stays away while a video plays.
 - **Updates**: the app looks for a new release once a day; **Settings › Updates** installs it on an LG TV with the Homebrew Channel (Android TV only [tells you](#android-tv--google-tv) about it), and a What's new page shows the changes after updating.
 
@@ -71,10 +71,23 @@ I would like to, and I might if I get enough requests. Google TV is already cove
 That's the idea behind Octane: one interface, one app per service. If enough people ask, I'll gladly do it.
 
 ### How are ads skipped?
-A small proxy inside the app reads the stream before the TV plays it. During an ad break it switches to a lower-quality
-copy of the stream that has no ads, then back to full quality when the break ends. That is why the picture can look
-softer for a minute or two. Past broadcasts and clips have no ads to skip. This method is not guaranteed to keep
-working forever, and you may see ads at some point: Twitch's developers are really good at this.
+A small proxy inside the app reads the stream before the TV plays it. During an ad break it looks for the same seconds
+without ads: in another copy of the stream, or in the recording Twitch makes of the broadcast.
+
+Twitch has changed how it delivers ads: they are now stitched into the stream on its side, usually in every copy at
+once. As far as I know, every alternative client has this problem. So a break can still stop the picture or lower its
+quality for a while, and nobody can promise otherwise.
+
+What works best today is **Settings › Stream Delay** (off by default). About 30 seconds behind live, there is time to
+cover a break with the recording. That only works fully on channels that save their past broadcasts (VODs), which is the
+streamer's choice. Leave it off if you talk in chat or watch something where seconds matter.
+
+If you would rather see the ads, turn off **Settings › Ad Blocking**.
+
+### I have a subscription or Turbo. Why do I still get ad breaks?
+Octane asks for streams as a guest, so Twitch does not know about them. **Settings › Watch with Your Account** (off by
+default) asks with your account instead. I have not been able to confirm yet that it removes the ads, and with Ad Blocking
+on Twitch could tell that you skip them.
 
 ### Can my account get banned for using this?
 I don't know of any case, but this is an unofficial client and it may go against Twitch's Terms of Service. Use it at
@@ -141,7 +154,8 @@ Download the `.ipk` from [Releases](../../releases/latest) (the one without `-de
 ## Android TV / Google TV
 
 The same ad-free client and interface for Android TV and Google TV. Video is decoded in hardware by Media3/ExoPlayer,
-and live streams go through the same local proxy. Watching needs no account: streams are requested as a guest.
+and live streams go through the same local proxy. Watching needs no account: streams are requested as a guest,
+unless you turn on **Settings › Watch with Your Account**.
 
 ### Requirements
 
@@ -152,13 +166,12 @@ and live streams go through the same local proxy. Watching needs no account: str
 
 ### Installing
 
-Download `io.github.andreswhr.octane.twitch_0.7.0_armeabi-v7a.apk` from the
-[0.7.0 release](https://github.com/andreswhr/octane-twitch/releases/tag/v0.7.0), then either:
+Download the `.apk` from [Releases](../../releases/latest), then either:
 
 - copy it to the device, allow installing from unknown sources for the app that opens it, and open the file, or
 - with USB or network debugging enabled on the device:
   ```sh
-  adb install -r io.github.andreswhr.octane.twitch_0.7.0_armeabi-v7a.apk
+  adb install -r io.github.andreswhr.octane.twitch_<version>_armeabi-v7a.apk
   ```
 
 ### Differences from the webOS app

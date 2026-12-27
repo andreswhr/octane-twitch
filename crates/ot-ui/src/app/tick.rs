@@ -175,7 +175,7 @@ impl App {
             }
             if let Some(c) = self.chat.as_mut() {
                 c.set_position(self.seek.pending.unwrap_or(player.position), player.phase == Phase::Playing && !player.paused);
-                c.tick();
+                c.tick(Duration::ZERO);
             }
             self.place_video(p);
             return;
@@ -186,7 +186,7 @@ impl App {
                     self.chat = Some(ChatPanel::start(&login, account, self.prefs.extra_notices));
                 }
                 if let Some(c) = self.chat.as_mut() {
-                    c.tick();
+                    c.tick(player.proxy.behind());
                     if c.can_send == Some(true) {
                         if let Some(text) = self.say.take() {
                             crate::log("chat: posting the test line");

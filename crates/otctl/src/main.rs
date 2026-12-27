@@ -203,7 +203,8 @@ fn main() -> Result<()> {
                 };
                 (parse_secs(s, 30.0), parse_secs(l, 20.0))
             });
-            proxy(tw, &login, port, height, fake, args.iter().any(|a| a == "--fake-all"))?;
+            let delay = arg_after(&args, "--delay").and_then(|d| d.parse().ok()).unwrap_or(0);
+            proxy(tw, &login, port, height, delay, !args.iter().any(|a| a == "--ads"), args.iter().any(|a| a == "--account"), fake, args.iter().any(|a| a == "--fake-all"))?;
         }
         Some("dlserve") => {
             let port: u16 = arg_after(&args, "--port").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -377,12 +378,17 @@ fn probe(tw: &Twitch, login: &str) -> Result<()> {
     Ok(())
 }
 
-fn proxy(tw: Twitch, login: &str, port: u16, height: u32, fake: Option<(Duration, Duration)>, fake_all: bool) -> Result<()> {
+fn proxy(tw: Twitch, login: &str, port: u16, height: u32, delay: u64, block: bool, account: bool, fake: Option<(Duration, Duration)>, fake_all: bool) -> Result<()> {
     let p = ot_core::server::Proxy::start(tw, port, height, std::sync::Arc::new(|m: &str| log(m)))?;
+    if account {
+        p.set_auth(Some(saved_token()?));
+        p.set_as_account(true);
+    }
     if let Some((f, l)) = fake {
         p.set_fake_break(f, l);
     }
     p.set_fake_all(fake_all);
+    p.set_ads(block, Duration::from_secs(delay));
     p.switch(login);
     log(&format!("serving {} for {login}", p.master_url()));
     loop {

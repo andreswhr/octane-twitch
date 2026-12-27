@@ -2,6 +2,36 @@
 
 Each release's ipk is attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.8.0]
+
+- Where ads stand today: Twitch has changed how it delivers them. They are now stitched into the stream itself, on
+  Twitch's side, usually in every copy of the stream at once, so the old trick of switching to a clean copy during a
+  break rarely works. As far as we know every alternative Twitch client has this same problem, Octane included. We
+  cannot promise a stream with no interruptions: a break can still stop the picture or lower its quality for a while.
+- The most effective answer we have found is to watch with a delay (the new Stream Delay setting, off by default). About
+  30 seconds behind live, Octane has time to cover a break with the recording Twitch makes of the stream. It depends on
+  the streamer: it only works fully if the channel saves its past broadcasts (VODs). If it does not, a long break can
+  still stop the picture, and neither you nor Octane can change that.
+- How far it is tested: on an LG C5 (webOS 10.3), the two real breaks we caught with a delay on (about 20 and 30
+  seconds long) played through without a stop. Longer breaks on a TV and Stream Delay on Android TV are not tested yet.
+  Reports are welcome.
+- New setting, Stream Delay (Settings › Ads, off by default): plays live streams, and their chat, 30 seconds behind.
+  Turn it on if breaks bother you and you mostly watch. Leave it off if you talk in chat, join giveaways or
+  predictions, or watch something where seconds matter, such as live sports.
+- New setting, Ad Blocking (Settings › Ads, on by default, as Octane has always worked): skips the breaks in live
+  streams. Turn it off to see them as Twitch sends them, for example to support a streamer or if skipping them gives you
+  trouble on a channel. Stream Delay and Ads Skipped Notice need it on.
+- New setting, Watch with Your Account (Settings › Account, off by default): asks Twitch for streams and videos with
+  your account instead of as a guest, so that your subscriptions and Turbo can count. Turn it on if you pay for either;
+  we have not been able to confirm yet that it removes the ads. Leave it off if you would rather keep what you watch
+  apart from your account: with Ad Blocking on, Twitch could tell that you skip ads. This is an unofficial client, so
+  use it at your own risk.
+- Ads Skipped Notice moves next to Ad Blocking: a short notice each time a break is skipped. Turn it off if you would
+  rather not see it.
+- Settings are now in groups with subtitles: Account, Ads, Playback, Chat, Appearance, Browsing & Favorites, and App.
+  The values you had chosen are kept.
+- The three new settings apply from the next stream or video you open.
+
 ## [0.7.1]
 
 - Ad breaks when every live path carries ads: falls back to the broadcast's live recording in the same quality instead

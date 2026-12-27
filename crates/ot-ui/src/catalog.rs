@@ -219,6 +219,8 @@ pub enum Ask {
     Note(String, Option<String>),
     /// The account changed (signed in / out): later asks use it.
     SetToken(Option<String>),
+    /// Videos are asked for with the account first (Twitch::as_account).
+    AsAccount(bool),
     /// The newest release's manifest (its address), for Settings › Updates.
     Update(String),
 }
@@ -400,6 +402,11 @@ impl Catalog {
                     };
                     let list = ListKey::of(&ask);
                     let r = match ask {
+                        Ask::AsAccount(on) => {
+                            tw.as_account = on;
+                            kept.clear();
+                            continue;
+                        }
                         Ask::SetToken(t) => {
                             tw.auth = t;
                             kept.clear();

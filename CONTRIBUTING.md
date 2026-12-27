@@ -99,8 +99,8 @@ TV_HOST=<ssh-host> sh tools/tv/deploy.sh '{}'
 TV_HOST=<ssh-host> sh tools/tv/deploy.sh '{"channel":"<login>","mute":true}'
 ```
 
-The README lists more launch parameters. CI runs the core tests, checks `ot-android` and builds the `.ipk` on every pull request. It does
-not build the APK, so run `sh android/build.sh` and try the change on a device if it touches Android.
+The README lists more launch parameters. CI runs the core tests, checks `ot-android` and builds the `.ipk` and an
+unsigned APK on every pull request. Try the change on a device if it touches Android.
 
 ### Code guidelines
 

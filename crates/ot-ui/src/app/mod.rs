@@ -170,7 +170,10 @@ enum Set {
     ClockFormat,
     Mature,
     Quality,
+    AdBlocking,
+    AdDelay,
     AdsNotice,
+    UseAccount,
     StartDim,
     KeepPreview,
     PipOnBack,
@@ -186,31 +189,48 @@ enum Set {
     Updates,
     Version,
 }
-const SETTINGS: [Set; 23] = [
+const SETTINGS: [Set; 26] = [
     Set::Profile,
-    Set::StartPage,
-    Set::Accent,
+    Set::UseAccount,
+    Set::Points,
+    Set::AdBlocking,
+    Set::AdDelay,
+    Set::AdsNotice,
+    Set::Quality,
+    Set::StartDim,
+    Set::PipOnBack,
+    Set::Mature,
+    Set::Chat,
+    Set::Notices,
     Set::Language,
+    Set::Accent,
     Set::ButtonStyle,
     Set::ClockFormat,
-    Set::WatchHistory,
-    Set::ClearHistory,
-    Set::Mature,
-    Set::Quality,
-    Set::AdsNotice,
-    Set::StartDim,
+    Set::StartPage,
     Set::KeepPreview,
-    Set::PipOnBack,
-    Set::Chat,
-    Set::Download,
     Set::LiveRow,
     Set::AllRow,
     Set::FavPreviews,
-    Set::Notices,
-    Set::Points,
+    Set::WatchHistory,
+    Set::ClearHistory,
+    Set::Download,
     Set::Updates,
     Set::Version,
 ];
+
+/// The subtitle over a group of Settings' rows, on its first row (bolli has one plain list).
+fn settings_group(first: Set) -> Option<&'static str> {
+    Some(match first {
+        Set::Profile => tr("Account"),
+        Set::AdBlocking => tr("Ads"),
+        Set::Quality => tr("Playback"),
+        Set::Chat => tr("Chat"),
+        Set::Language => tr("Appearance"),
+        Set::StartPage => tr("Browsing & Favorites"),
+        Set::Download => tr("App"),
+        _ => return None,
+    })
+}
 /// A grid of `n` cards, `per` to a row: where an arrow moves the focus `f`, or None when it cannot move (Up on the
 /// first row leaves the grid). Down on the row before a short last row lands on its last card.
 fn grid_step(f: usize, n: usize, per: usize, k: Key) -> Option<usize> {
@@ -1303,7 +1323,7 @@ impl App {
     /// A live chat worker may still be receiving lines. Keep its bounded history up to date.
     pub fn drain_background_chat(&mut self) {
         if let Some(chat) = &mut self.chat {
-            chat.tick();
+            chat.tick(std::time::Duration::ZERO);
         }
     }
 
