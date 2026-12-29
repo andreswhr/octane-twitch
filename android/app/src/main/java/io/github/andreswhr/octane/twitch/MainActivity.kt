@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.opengl.GLSurfaceView
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +47,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -68,6 +70,7 @@ class MainActivity : Activity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var imeInput: ChatEditText
     private var player: ExoPlayer? = null
+    private var videoOutput: VideoOutput? = null
     private var activeLoadId = 0
     private var activeKind = 0
     private var lastVideoRect = intArrayOf(0, 0, 1920, 1080)
@@ -442,11 +445,18 @@ class MainActivity : Activity() {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
-        val exo = ExoPlayer.Builder(this)
+        val ownOutput = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && videoOutputFailures < 2
+        val renderers = DefaultRenderersFactory(this)
+        if (ownOutput) renderers.setVideoRendererEarlySchedulingThresholdUs(VideoOutput.EARLY_US)
+        val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(buffers)
             .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ true)
             .build()
-        exo.setVideoSurfaceView(video)
+        if (ownOutput) {
+            exo.setVideoSurface(VideoOutput(video) { runOnUiThread(::dropVideoOutput) }.also { videoOutput = it }.surface)
+        } else {
+            exo.setVideoSurfaceView(video)
+        }
         exo.addAnalyticsListener(analytics)
         player = exo
         return exo
@@ -455,6 +465,26 @@ class MainActivity : Activity() {
     private fun releasePlayer() {
         player?.release()
         player = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) videoOutput?.release()
+        videoOutput = null
+    }
+
+    private fun updateVideoOutput() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) videoOutput?.setPlaying(player?.isPlaying == true, currentFps)
+    }
+
+    /**
+     * The video stands still or the decoder failed: this player renders into the view instead, as before
+     * Android 13. The next one tries VideoOutput once more, in case the stream was to blame.
+     */
+    private fun dropVideoOutput() {
+        val old = videoOutput ?: return
+        Log.w(TAG, "video: back to the plain surface")
+        videoOutputFailures++
+        videoOutput = null
+        video.holder.setSizeFromLayout()
+        player?.setVideoSurfaceView(video)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) old.release()
     }
 
     private val clockTick = object : Runnable {
@@ -486,9 +516,14 @@ class MainActivity : Activity() {
 
         override fun onVideoInputFormatChanged(t: AnalyticsListener.EventTime, format: Format, reuse: DecoderReuseEvaluation?) {
             if (format.frameRate > 0f) currentFps = format.frameRate
+            updateVideoOutput()
             if (activeLoadId != 0 && format.width > 0 && format.height > 0) {
                 Native.onMediaSize(activeLoadId, format.width, format.height, currentFps)
             }
+        }
+
+        override fun onIsPlayingChanged(t: AnalyticsListener.EventTime, isPlaying: Boolean) {
+            updateVideoOutput()
         }
 
         override fun onVideoSizeChanged(t: AnalyticsListener.EventTime, size: VideoSize) {
@@ -522,6 +557,9 @@ class MainActivity : Activity() {
         override fun onPlayerError(t: AnalyticsListener.EventTime, error: PlaybackException) {
             val id = activeLoadId
             Log.e(TAG, "player error: ${error.errorCodeName}")
+            if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) {
+                dropVideoOutput()
+            }
             if (id != 0) {
                 Native.onMediaFailed(id, error.errorCodeName)
             }
@@ -533,5 +571,8 @@ class MainActivity : Activity() {
         const val CLOCK_MS = 250L
         const val BG_TICK_MS = 500L
         const val CUSHION_MS = 5_000
+
+        /** How often dropVideoOutput had to step in since the process started. */
+        var videoOutputFailures = 0
     }
 }
