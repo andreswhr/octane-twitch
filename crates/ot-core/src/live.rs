@@ -18,6 +18,8 @@ const RECORDING_POLL: Duration = Duration::from_secs(5);
 const RECORDING_RETRY: Duration = Duration::from_secs(30);
 /// The same for a delayed session: each second it is known sooner is one less of delay needed.
 const RECORDING_POLL_DELAYED: Duration = Duration::from_secs(3);
+/// How far (ms) the elapsed time of a playlist that begins with an ad is ahead of that ad's date.
+const AD_ELAPSED_AHEAD: u64 = 2_000;
 
 /// Which segments of a fetched playlist are new. Pure: see the tests.
 ///
@@ -241,9 +243,7 @@ impl Upstream {
             self.stuck_text = Some(text.clone());
         }
         let p = hls::parse_media(&text, &url, &tw.cfg.ad_class);
-        if let (Some(e), Some(at), false) = (p.elapsed, p.segments.first().map(date_of).filter(|at| *at > 0), p.segments.iter().any(|s| s.is_ad(&tw.cfg.live_title))) {
-            self.origin = at.checked_sub((e * 1000.0) as u64);
-        }
+        self.origin = broadcast_began(&p, &tw.cfg.live_title, self.origin);
         let new = self.cursor.select(p.segments);
         // (only as segments come: a playlist asked twice would push the end back)
         if !new.is_empty() {
@@ -258,6 +258,23 @@ impl Upstream {
         }
         Ok(new)
     }
+}
+
+/// When the broadcast began (ms), by the first segment's date and Twitch's elapsed time. `known`: as told before,
+/// kept while the playlist carries ads. Joined during a break there is nothing to keep: such a playlist's elapsed
+/// time is one live segment ahead of its first ad's date (2.0 s on every channel measured).
+fn broadcast_began(p: &hls::MediaPlaylist, live_title: &str, known: Option<u64>) -> Option<u64> {
+    let (Some(e), Some(first)) = (p.elapsed, p.segments.first()) else { return known };
+    let at = date_of(first);
+    if at == 0 {
+        return known;
+    }
+    let ahead = match (p.segments.iter().any(|s| s.is_ad(live_title)), known) {
+        (false, _) => 0,
+        (true, None) if first.is_ad(live_title) => AD_ELAPSED_AHEAD,
+        (true, _) => return known,
+    };
+    (at + ahead).checked_sub((e * 1000.0) as u64)
 }
 
 /// Last-resort live recording state: polled only during a break when no live/backup way is clean.
@@ -743,6 +760,27 @@ mod tests {
         assert_eq!(at(65_000).as_deref(), Some("1:05"));
         assert_eq!(at(0), None);
         assert_eq!(super::Wait { ends_at: None }.clock(now), None);
+    }
+
+    #[test]
+    fn broadcast_began_is_known_when_joined_during_a_break() {
+        let list = |sec: u32, elapsed: &str, titles: &[&str]| {
+            let mut t = format!("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-TWITCH-ELAPSED-SECS:{elapsed}\n");
+            for (i, title) in titles.iter().enumerate() {
+                t += &format!("#EXT-X-PROGRAM-DATE-TIME:2026-12-29T12:00:{:02}.000Z\n#EXTINF:2.000,{title}\nhttps://x.test/{i}.ts\n", sec + 2 * i as u32);
+            }
+            crate::hls::parse_media(&t, "https://x.test/p.m3u8", "twitch-stitched-ad")
+        };
+        let began = Some(crate::favorites::parse_iso_ms("2026-12-29T11:00:00.000Z"));
+        // The same broadcast, joined clean and joined during a break.
+        assert_eq!(super::broadcast_began(&list(0, "3600.000", &["live", "live"]), "live", None), began);
+        assert_eq!(super::broadcast_began(&list(0, "3602.000", &["ad", "ad"]), "live", None), began);
+        assert_eq!(super::broadcast_began(&list(0, "3602.000", &["ad", "live"]), "live", None), began);
+        // Known from before, a break does not move it; a clean playlist corrects it.
+        assert_eq!(super::broadcast_began(&list(4, "3600.000", &["ad", "ad"]), "live", began), began);
+        assert_eq!(super::broadcast_began(&list(0, "3600.000", &["live"]), "live", Some(1)), began);
+        // A break further on in the first playlist: not told.
+        assert_eq!(super::broadcast_began(&list(0, "3600.000", &["live", "ad"]), "live", None), None);
     }
 
     #[test]

@@ -453,7 +453,11 @@ class MainActivity : Activity() {
             .setAudioAttributes(audioAttrs, /* handleAudioFocus = */ true)
             .build()
         if (ownOutput) {
-            exo.setVideoSurface(VideoOutput(video) { runOnUiThread(::dropVideoOutput) }.also { videoOutput = it }.surface)
+            // (the word may come when its player is gone: it does not count against the next one)
+            lateinit var output: VideoOutput
+            output = VideoOutput(video) { runOnUiThread { if (videoOutput === output) dropVideoOutput() } }
+            videoOutput = output
+            exo.setVideoSurface(output.surface)
         } else {
             exo.setVideoSurfaceView(video)
         }

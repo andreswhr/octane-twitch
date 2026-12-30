@@ -2,6 +2,22 @@
 
 Each release's ipk is attached to its GitHub Release. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.8.1]
+
+- Stream Delay now also works when a stream opens with an ad. On some channels (8 of the 24 we checked) the recording
+  could not be used in that case: the picture took about 25 seconds to appear, the delay was not applied, and the next
+  break could stop the picture.
+- Stream Delay still needs the channel's recording. If Octane cannot get it (the streamer does not save past
+  broadcasts, or keeps them for subscribers) and the stream opens with an ad, there may be little or no delay, and a
+  break can stop the picture.
+- Stream Delay is now tested on Android TV too: 28 minutes on an Android 14 box without a stop, after opening with a
+  real ad. On a computer, two real breaks in the middle of a stream (34 and 49 seconds) were covered whole. A real
+  break of 90 seconds or more is still untested.
+- On Android TV 13 or newer, dark scenes no longer look washed out: video is now shown with the brightness it was made
+  for. Thanks to @WantbeFree (#29). Tested on two Android 14 devices, up to 1080p60; other devices, 1440p and HDR are not
+  tested. If a device cannot show video this way, Octane goes back to the old way by itself. Android 12 and older, and
+  LG TVs, do not change.
+
 ## [0.8.0]
 
 - Where ads stand today: Twitch has changed how it delivers them. They are now stitched into the stream itself, on
